@@ -2,7 +2,7 @@
   <div id="app" class="min-h-screen christmas-party">
     <header class="christmas-banner">
       <span aria-hidden="true">✦ 🎄 ✦</span>
-      <h1>聖誕2026 Party</h1>
+      <h1>聖誕 Party 2026</h1>
       <p>CHRISTMAS LUCKY DRAW · 2026</p>
     </header>
     <!-- Global Header with Session Selector -->
