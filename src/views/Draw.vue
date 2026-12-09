@@ -1,11 +1,11 @@
 <template>
-  <div class="min-h-screen christmas-bg">
+  <div class="min-h-screen christmas-bg party-draw">
     <!-- Header -->
     <header class="bg-white shadow-sm border-b border-gray-200">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex justify-between items-center py-4">
           <div>
-            <h1 class="text-2xl font-bold text-gray-900">🎯 幸運抽獎</h1>
+            <h1 class="text-2xl font-bold text-gray-900">🎄 聖誕幸運抽獎</h1>
             <p v-if="activeSession" class="text-sm text-gray-600 mt-1">
               場次: <span class="font-medium" :style="{ color: activeSession.color }">{{ activeSession.name }}</span>
             </p>
@@ -34,17 +34,17 @@
 
       <!-- Available Prizes Queue -->
       <div v-if="availablePrizes.length > 0" class="card p-6 mb-8">
-        <h3 class="text-lg font-semibold text-gray-900 mb-4 text-center">📋 待抽獎品清單（按優先順序）</h3>
+        <h3 class="text-lg font-semibold text-gray-900 mb-4 text-center">🎁 待抽獎品清單（按優先順序）</h3>
         <div class="space-y-3">
           <div 
             v-for="(prize, index) in availablePrizes.slice(0, 5)" 
             :key="prize.id"
-            class="flex items-center justify-between p-4 rounded-lg border-2 transition-all"
+            class="party-prize flex items-center justify-between p-4 rounded-lg border-2 transition-all"
             :class="index === 0 ? 'bg-purple-50 border-purple-300' : 'bg-gray-50 border-gray-200'"
           >
             <div class="flex items-center gap-3">
               <div 
-                class="w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm"
+                class="party-prize-rank w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm"
                 :class="index === 0 ? 'bg-purple-600' : 'bg-gray-400'"
               >
                 {{ index + 1 }}
@@ -55,7 +55,7 @@
               </div>
             </div>
             <div class="text-right">
-              <div class="text-lg font-bold text-purple-600">{{ prize.remainingQuantity }}</div>
+              <div class="party-prize-count text-lg font-bold text-purple-600">{{ prize.remainingQuantity }}</div>
               <div class="text-xs text-gray-500">剩餘數量</div>
             </div>
           </div>
@@ -66,7 +66,7 @@
       </div>
 
       <!-- Draw Controls -->
-      <div class="card p-6 mb-8">
+      <div class="card party-controls p-6 mb-8">
         <div class="flex flex-col md:flex-row justify-between items-center gap-4">
           <div>
             <h2 class="text-xl font-semibold text-gray-900">準備抽獎？</h2>
@@ -89,15 +89,15 @@
               </select>
             </div>
             
-            <div class="flex gap-3">
+            <div class="flex gap-3 party-control-buttons">
               <button 
                 v-if="!isDrawing"
                 @click="startDraw"
                 :disabled="activeParticipants.length === 0 || winnersToSelect === 0"
-                class="btn-primary px-8 py-3 text-lg font-semibold"
+                class="btn-primary party-start px-8 py-3 text-lg font-semibold"
                 :class="{ 'opacity-50 cursor-not-allowed': activeParticipants.length === 0 || winnersToSelect === 0 }"
               >
-                🎲 抽取 {{ winnersToSelect }} 名
+                🎁 開始抽取 {{ winnersToSelect }} 名
               </button>
               
               <button 
@@ -123,7 +123,7 @@
         <div v-if="isDrawing" class="mt-4">
           <div class="w-full bg-gray-200 rounded-full h-2">
             <div 
-              class="bg-blue-600 h-2 rounded-full transition-all duration-100"
+              class="party-progress bg-blue-600 h-2 rounded-full transition-all duration-100"
               :style="{ width: drawProgress + '%' }"
             ></div>
           </div>
@@ -134,27 +134,27 @@
       </div>
 
       <!-- Winner Announcement - Single Winner -->
-      <div v-if="currentWinners.length === 1" class="card p-8 mb-8 text-center bg-gradient-to-r from-yellow-50 to-orange-50 border-2 border-yellow-200 relative z-30">
+      <div v-if="currentWinners.length === 1" class="card party-winners p-8 mb-8 text-center bg-gradient-to-r from-yellow-50 to-orange-50 border-2 border-yellow-200 relative z-30">
         <div class="text-6xl mb-4">🎉</div>
         <h3 class="text-3xl font-bold text-gray-900 mb-4">恭喜！</h3>
         
         <!-- Use ParticipantCard with rainbow animation -->
         <div class="flex justify-center mb-6">
-          <div class="w-64">
+          <div class="w-full max-w-md">
             <ParticipantCard :participant="currentWinners[0]" />
           </div>
         </div>
         
-        <div class="text-lg font-semibold text-purple-600 mb-4">獲獎: {{ currentWinners[0].prizeWon }}</div>
+        <div class="party-award text-lg font-semibold mb-4">獲獎: {{ currentWinners[0].prizeWon }}</div>
         
-        <div class="mt-6 flex justify-center gap-4">
+        <div class="mt-6 flex flex-wrap justify-center gap-4">
           <button @click="confirmWinners" class="btn-primary">確認獲獎者</button>
           <button @click="redraw" class="btn-secondary">重新抽獎</button>
         </div>
       </div>
 
       <!-- Winner Announcement - Multiple Winners -->
-      <div v-else-if="currentWinners.length > 1" class="card p-8 mb-8 bg-gradient-to-r from-yellow-50 to-orange-50 border-2 border-yellow-200 relative z-30">
+      <div v-else-if="currentWinners.length > 1" class="card party-winners p-8 mb-8 bg-gradient-to-r from-yellow-50 to-orange-50 border-2 border-yellow-200 relative z-30">
         <div class="text-center">
           <div class="text-6xl mb-4">🎉</div>
           <h3 class="text-3xl font-bold text-gray-900 mb-6">恭喜所有獲獎者！</h3>
@@ -165,13 +165,13 @@
           <div v-for="winner in currentWinners" :key="winner.id" class="relative">
             <ParticipantCard :participant="winner" />
             <!-- Prize badge -->
-            <div class="mt-2 px-3 py-1.5 bg-purple-100 border border-purple-300 rounded-lg text-center">
+            <div class="party-award mt-2 px-3 py-1.5 bg-purple-100 border border-purple-300 rounded-lg text-center">
               <div class="text-xs font-medium text-purple-900">🎁 {{ winner.prizeWon }}</div>
             </div>
           </div>
         </div>
         
-        <div class="flex justify-center gap-4">
+        <div class="flex flex-wrap justify-center gap-4">
           <button @click="confirmWinners" class="btn-primary">確認所有獲獎者</button>
           <button @click="redraw" class="btn-secondary">重新抽獎</button>
         </div>
