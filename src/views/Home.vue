@@ -5,8 +5,8 @@
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex justify-between items-center py-6">
           <div class="flex items-center">
-            <h1 class="text-3xl font-bold text-white drop-shadow-lg">晚宴抽獎系統</h1>
-            <span class="ml-2 px-2 py-1 sm font-semibold text-white bg-red-700 rounded-full shadow-lg">2026</span>
+            <h1 class="text-3xl font-bold text-white drop-shadow-lg">聖誕 Party 2026</h1>
+            
           </div>
           <nav class="flex space-x-4">
             <router-link to="/" class="text-white hover:text-yellow-300 transition-colors px-3 py-2 rounded-md font-medium">首頁</router-link>
@@ -24,12 +24,12 @@
       <!-- Welcome Section -->
       <div class="text-center mb-12">
         <h2 class="text-4xl font-bold text-gray-900 mb-4">
-          歡迎參加晚宴抽獎
+          歡迎參加聖誕 Party 2026
         </h2>
         <p class="text-xl text-gray-600 max-w-3xl mx-auto">
-          歡迎蒞臨年度晚宴！準備好迎接幸運驚喜了嗎？<br/>
+          歡迎來到聖誕 Party 2026！準備好迎接幸運驚喜了嗎？<br/>
           讓我們一起用公平、有趣的方式抽出幸運得主，<br/>
-          為這個特別的晚宴增添更多歡樂與期待！
+          為這個特別的聖誕派對增添更多歡樂與期待！
         </p>
       </div>
 
@@ -57,7 +57,7 @@
           class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-red-600 to-green-600 text-white font-bold rounded-lg shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-200"
         >
           <span class="text-2xl mr-2">🍽️</span>
-          載入晚宴範例數據
+          載入聖誕派對範例數據
           <span class="text-2xl ml-2">🎉</span>
         </button>
         <p class="text-sm text-gray-600 mt-2">快速載入15位參與者和6種獎品開始測試</p>
@@ -285,7 +285,7 @@ const loadSampleData = () => {
     { title: '二等獎 - iPad', description: 'iPad 10.9吋 Wi-Fi 64GB', quantity: 3 },
     { title: '三等獎 - Apple Watch', description: 'Apple Watch SE', quantity: 5 },
     { title: '四等獎 - 禮品卡', description: '購物禮品卡 NT$3,000', quantity: 10 },
-    { title: '參加獎 - 晚宴禮品', description: '精美晚宴紀念禮品', quantity: 20 }
+    { title: '參加獎 - 聖誕禮品', description: '精美聖誕紀念禮品', quantity: 20 }
   ]
   
   samplePrizes.forEach((p, index) => {
@@ -298,7 +298,7 @@ const loadSampleData = () => {
     })
   })
   
-  alert('✅ 已載入晚宴範例數據！\n👥 15位參與者\n🎁 6種獎品')
+  alert('✅ 已載入聖誕派對範例數據！\n👥 15位參與者\n🎁 6種獎品')
 }
 
 // Export current session
