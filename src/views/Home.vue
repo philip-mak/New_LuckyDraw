@@ -53,7 +53,7 @@
       <!-- Quick Start: Load Sample Data -->
       <div class="mb-8 text-center">
         <button 
-          @click="loadSampleData"
+          @click="loadSampleData" :disabled="sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue"
           class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-red-600 to-green-600 text-white font-bold rounded-lg shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-200"
         >
           <span class="text-2xl mr-2">🍽️</span>
@@ -97,7 +97,7 @@
             <input 
               type="file" 
               accept=".json" 
-              @change="importCompleteState"
+              @change="importCompleteState" :disabled="sessionsStore.mutationDisabled"
               class="hidden"
             />
           </label>
@@ -106,7 +106,7 @@
           <button 
             @click="confirmClearAll"
             class="inline-flex items-center px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
-            :disabled="totalParticipants === 0 && totalPrizes === 0 && winners.length === 0"
+            :disabled="sessionsStore.mutationDisabled || !sessionsStore.activeSession"
             :class="{ 'opacity-50 cursor-not-allowed': totalParticipants === 0 && totalPrizes === 0 && winners.length === 0 }"
           >
             <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -139,7 +139,7 @@
           </div>
           <p class="text-gray-600 mb-4">手動新增參與者或從 CSV 檔案匯入</p>
           <button 
-            @click="showAddParticipant = true"
+            @click="showAddParticipant = true" :disabled="sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue"
             class="btn-primary w-full"
           >
             開始使用
@@ -158,7 +158,7 @@
           </div>
           <p class="text-gray-600 mb-4">為獲獎者配置獎品和獎勵</p>
           <button 
-            @click="showAddPrize = true"
+            @click="showAddPrize = true" :disabled="sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue"
             class="btn-primary w-full"
           >
             新增獎品
@@ -220,11 +220,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useParticipantsStore } from '@/stores/participants'
-import { usePrizesStore } from '@/stores/prizes'
+import { useParticipantsStore, newParticipant } from '@/stores/participants'
+import { usePrizesStore, newPrize } from '@/stores/prizes'
 import { useSessionsStore } from '@/stores/sessions'
+import { downloadFile, readImportFile } from '@/domain/files'
 import ParticipantModal from '@/components/ParticipantModal.vue'
 import PrizeModal from '@/components/PrizeModal.vue'
 
@@ -250,7 +251,12 @@ const totalRemainingPrizes = computed(() => {
 })
 
 // Load gala dinner sample data
-const loadSampleData = () => {
+watch(() => sessionsStore.activeSessionId, () => {
+  showAddParticipant.value = false
+  showAddPrize.value = false
+})
+
+const loadSampleData = async () => {
   // Gala dinner participants
   const sampleParticipants = [
     { name: '張三', position: '總經理', group: '管理層' },
@@ -270,14 +276,6 @@ const loadSampleData = () => {
     { name: '蔡小芬', position: '秘書', group: '行政部' }
   ]
   
-  sampleParticipants.forEach((p) => {
-    participantsStore.addParticipant({
-      name: p.name,
-      position: p.position,
-      group: p.group
-    })
-  })
-  
   // Gala dinner prizes
   const samplePrizes = [
     { title: '特等獎 - iPhone 15 Pro', description: '最新款 iPhone 15 Pro 256GB', quantity: 1 },
@@ -288,93 +286,38 @@ const loadSampleData = () => {
     { title: '參加獎 - 聖誕禮品', description: '精美聖誕紀念禮品', quantity: 20 }
   ]
   
-  samplePrizes.forEach((p, index) => {
-    prizesStore.addPrize({
-      title: p.title,
-      description: p.description,
-      quantity: p.quantity,
-      remainingQuantity: p.quantity,
-      order: index + 1
-    })
-  })
-  
-  alert('✅ 已載入聖誕派對範例數據！\n👥 15位參與者\n🎁 6種獎品')
-}
-
-// Export current session
-const exportCompleteState = () => {
-  if (!sessionsStore.activeSession) {
-    alert('❌ 沒有活動場次！')
-    return
-  }
-
-  const sessionData = sessionsStore.exportSession(sessionsStore.activeSessionId!)
-  if (!sessionData) return
-
-  const blob = new Blob([JSON.stringify(sessionData, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  const fileName = `${sessionsStore.activeSession.name.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '_')}-${new Date().toISOString().split('T')[0]}.json`
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
-
-  alert(`✅ 場次已匯出！\n📁 場次名稱: ${sessionsStore.activeSession.name}\n👥 參與者: ${sessionData.participants.length}\n🎁 獎品: ${sessionData.prizes.length}`)
-}
-
-// Import session from file
-const importCompleteState = (event: Event) => {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  
-  if (!file) return
-
-  const reader = new FileReader()
-  reader.onload = (e) => {
-    try {
-      const data = JSON.parse(e.target?.result as string)
-      
-      // Validate the imported data
-      if (!data.participants || !data.prizes) {
-        throw new Error('無效的檔案格式')
-      }
-
-      const participantCount = data.participants.length
-      const prizeCount = data.prizes.length
-      const winnersCount = data.winners?.length || 0
-
-      const sessionName = data.name || prompt('請輸入新場次名稱:', '匯入的場次') || '匯入的場次'
-
-      const confirmed = confirm(
-        `即將匯入為新場次:\n\n` +
-        `📝 場次名稱: ${sessionName}\n` +
-        `👥 參與者: ${participantCount} 人\n` +
-        `🎁 獎品: ${prizeCount} 項\n` +
-        `🏆 獲獎者: ${winnersCount} 人\n\n` +
-        `是否繼續？`
-      )
-
-      if (confirmed) {
-        // Import as new session
-        const randomColor = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'][Math.floor(Math.random() * 6)]
-        sessionsStore.importSession(sessionName, data, randomColor)
-        alert(`✅ 新場次已建立！\n場次名稱: ${sessionName}`)
-      }
-    } catch (error) {
-      alert('❌ 匯入失敗！\n請確認檔案格式正確')
-      console.error('Import error:', error)
+  const saved = await sessionsStore.updateSessionData(session => {
+    const lastOrder = session.prizes.reduce((max, prize) => Math.max(max, prize.order), 0)
+    return {
+      participants: [...session.participants, ...sampleParticipants.map(newParticipant)],
+      prizes: [...session.prizes, ...samplePrizes.map((prize, index) => newPrize({ ...prize, order: lastOrder + index + 1 }))]
     }
+  })
+  if (saved) alert('✅ 已載入聖誕派對範例數據！\n👥 15位參與者\n🎁 6種獎品')
+}
+
+function exportCompleteState() {
+  const data = sessionsStore.activeSessionId && sessionsStore.exportSession(sessionsStore.activeSessionId)
+  if (!data) return
+  const name = data.name.replace(/[^a-zA-Z0-9\u4e00-\u9fa5]/g, '_')
+  downloadFile(JSON.stringify(data, null, 2), 'application/json', `${name}-${data.exportDate.slice(0, 10)}.json`)
+}
+
+async function importCompleteState(event: Event) {
+  try {
+    const text = await readImportFile(event)
+    if (text === null) return
+    const data: unknown = JSON.parse(text)
+    if (!confirm('是否將備份還原至新場次？')) return
+    const session = await sessionsStore.importSession(data)
+    if (session) alert(`已建立還原場次「${session.name}」。`)
+  } catch (error) {
+    alert(error instanceof SyntaxError ? 'JSON 檔案格式錯誤。' : error instanceof Error ? error.message : '無法讀取備份。')
   }
-  
-  reader.readAsText(file)
-  input.value = '' // Reset input
 }
 
 // Confirm and clear current session data
-const confirmClearAll = () => {
+const confirmClearAll = async () => {
   if (!sessionsStore.activeSession) {
     alert('❌ 沒有活動場次！')
     return
@@ -390,8 +333,7 @@ const confirmClearAll = () => {
     '💡 建議先匯出資料備份！\n此操作無法復原。'
   )
 
-  if (confirmed) {
-    sessionsStore.clearSessionData(sessionsStore.activeSessionId!)
+  if (confirmed && await sessionsStore.clearSessionData(sessionsStore.activeSession.id)) {
     alert('✅ 當前場次資料已清除！')
   }
 }

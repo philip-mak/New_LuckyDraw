@@ -148,7 +148,7 @@
                 <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                   <div v-if="editingParticipantId === participant.id" class="flex justify-end gap-2">
                     <button
-                      @click="saveParticipant"
+                      @click="saveParticipant" :disabled="sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue"
                       class="text-green-600 hover:text-green-900 font-medium"
                     >
                       ✓ 儲存
@@ -162,7 +162,7 @@
                   </div>
                   <div v-else class="flex justify-end gap-2">
                     <button
-                      @click="startEditParticipant(participant)"
+                      @click="startEditParticipant(participant)" :disabled="participant.isWinner || sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue"
                       class="text-blue-600 hover:text-blue-900 font-medium"
                     >
                       ✎ 編輯
@@ -170,7 +170,7 @@
                     <button
                       @click="confirmDeleteParticipant(participant)"
                       class="text-red-600 hover:text-red-900 font-medium"
-                      :disabled="participant.isWinner"
+                      :disabled="sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue || participant.isWinner"
                       :class="{ 'opacity-50 cursor-not-allowed': participant.isWinner }"
                     >
                       🗑 刪除
@@ -217,6 +217,7 @@
                   <input
                     v-if="editingPrizeId === prize.id"
                     v-model="editingPrize.title"
+                    :disabled="prize.remainingQuantity < prize.quantity"
                     type="text"
                     class="w-full px-2 py-1 text-sm border border-purple-300 rounded focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                     placeholder="獎品名稱"
@@ -238,7 +239,7 @@
                     v-if="editingPrizeId === prize.id"
                     v-model.number="editingPrize.quantity"
                     type="number"
-                    min="1"
+                    :min="Math.max(1, prize.quantity - prize.remainingQuantity)"
                     class="w-20 px-2 py-1 text-sm border border-purple-300 rounded focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                   />
                   <span v-else class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
@@ -250,7 +251,7 @@
                     v-if="editingPrizeId === prize.id"
                     v-model.number="editingPrize.order"
                     type="number"
-                    min="1"
+                    :min="Math.max(1, prize.quantity - prize.remainingQuantity)"
                     class="w-20 px-2 py-1 text-sm border border-purple-300 rounded focus:ring-2 focus:ring-purple-500 focus:border-transparent"
                   />
                   <span v-else>{{ prize.order || '-' }}</span>
@@ -259,7 +260,7 @@
                 <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                   <div v-if="editingPrizeId === prize.id" class="flex justify-end gap-2">
                     <button
-                      @click="savePrize"
+                      @click="savePrize" :disabled="sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue"
                       class="text-green-600 hover:text-green-900 font-medium"
                     >
                       ✓ 儲存
@@ -273,13 +274,14 @@
                   </div>
                   <div v-else class="flex justify-end gap-2">
                     <button
-                      @click="startEditPrize(prize)"
+                      @click="startEditPrize(prize)" :disabled="sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue"
                       class="text-purple-600 hover:text-purple-900 font-medium"
                     >
                       ✎ 編輯
                     </button>
                     <button
                       @click="confirmDeletePrize(prize)"
+                      :disabled="prize.remainingQuantity < prize.quantity || sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue"
                       class="text-red-600 hover:text-red-900 font-medium"
                     >
                       🗑 刪除
@@ -312,13 +314,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useParticipantsStore } from '@/stores/participants'
 import { usePrizesStore } from '@/stores/prizes'
+import { useSessionsStore } from '@/stores/sessions'
 import ParticipantCard from '@/components/ParticipantCard.vue'
 import type { Participant, Prize } from '@/types'
 
+const sessionsStore = useSessionsStore()
 const participantsStore = useParticipantsStore()
 const prizesStore = usePrizesStore()
 
@@ -343,15 +347,14 @@ const startEditParticipant = (participant: Participant) => {
   }
 }
 
-const saveParticipant = () => {
-  if (editingParticipantId.value && editingParticipant.value.name) {
-    participantsStore.updateParticipant(editingParticipantId.value, {
+const saveParticipant = async () => {
+  if (editingParticipantId.value && editingParticipant.value.name?.trim()) {
+    if (await participantsStore.updateParticipant(editingParticipantId.value, {
       name: editingParticipant.value.name,
       email: editingParticipant.value.email || '',
       position: editingParticipant.value.position || '',
       group: editingParticipant.value.group || ''
-    })
-    cancelEditParticipant()
+    })) cancelEditParticipant()
   } else {
     alert('❌ 姓名為必填項目！')
   }
@@ -388,15 +391,14 @@ const startEditPrize = (prize: Prize) => {
   }
 }
 
-const savePrize = () => {
-  if (editingPrizeId.value && editingPrize.value.title && editingPrize.value.quantity) {
-    prizesStore.updatePrize(editingPrizeId.value, {
+const savePrize = async () => {
+  if (editingPrizeId.value && editingPrize.value.title?.trim() && editingPrize.value.quantity !== undefined) {
+    if (await prizesStore.updatePrize(editingPrizeId.value, {
       title: editingPrize.value.title,
       description: editingPrize.value.description || '',
       quantity: editingPrize.value.quantity,
-      order: editingPrize.value.order || 0
-    })
-    cancelEditPrize()
+      order: editingPrize.value.order ?? 0
+    })) cancelEditPrize()
   } else {
     alert('❌ 獎品名稱和數量為必填項目！')
   }
@@ -419,6 +421,10 @@ const confirmDeletePrize = (prize: Prize) => {
     prizesStore.removePrize(prize.id)
   }
 }
+watch(() => sessionsStore.activeSessionId, () => {
+  cancelEditParticipant()
+  cancelEditPrize()
+})
 </script>
 
 <style scoped>

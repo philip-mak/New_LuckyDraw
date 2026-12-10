@@ -73,7 +73,7 @@
               </button>
               <button 
                 type="submit" 
-                :disabled="!prizeForm.title.trim() || prizeForm.quantity < 1"
+                :disabled="sessionsStore.mutationDisabled || !prizeForm.title.trim() || prizeForm.quantity < 1"
                 class="btn-primary flex-1"
                 :class="{ 'opacity-50 cursor-not-allowed': !prizeForm.title.trim() || prizeForm.quantity < 1 }"
               >
@@ -91,8 +91,8 @@
               上傳包含以下欄位的 CSV 檔案: 獎品名稱, 描述, 數量, 順序
             </div>
             <input
-              ref="csvFileInput"
               type="file"
+              :disabled="sessionsStore.mutationDisabled"
               accept=".csv"
               @change="handleCSVUpload"
               class="w-full p-2 border border-gray-300 rounded-md"
@@ -118,7 +118,7 @@
           ></textarea>
           <button 
             @click="addBulkPrizes"
-            :disabled="!bulkPrizes.trim()"
+            :disabled="sessionsStore.mutationDisabled || !bulkPrizes.trim()"
             class="btn-secondary w-full mt-2"
             :class="{ 'opacity-50 cursor-not-allowed': !bulkPrizes.trim() }"
           >
@@ -141,185 +141,46 @@
 import { ref } from 'vue'
 import { usePrizesStore } from '@/stores/prizes'
 
+import { useSessionsStore } from '@/stores/sessions'
+import { prizesFromCsv } from '@/domain/csv'
+import { readImportFile } from '@/domain/files'
+
+const sessionsStore = useSessionsStore()
 const prizesStore = usePrizesStore()
 
 defineEmits<{
   close: []
 }>()
 
-const prizeForm = ref({
-  title: '',
-  description: '',
-  quantity: 1,
-  order: prizesStore.totalPrizes + 1
-})
-
+const nextOrder = () => prizesStore.prizes.reduce((max, prize) => Math.max(max, prize.order), 0) + 1
+const blankPrize = () => ({ title: '', description: '', quantity: 1, order: nextOrder() })
+const prizeForm = ref(blankPrize())
 const bulkPrizes = ref('')
-const csvFileInput = ref<HTMLInputElement | null>(null)
 
-const addSinglePrize = () => {
-  if (prizeForm.value.title.trim() && prizeForm.value.quantity > 0) {
-    prizesStore.addPrize({
-      title: prizeForm.value.title.trim(),
-      description: prizeForm.value.description.trim() || undefined,
-      quantity: prizeForm.value.quantity,
-      remainingQuantity: prizeForm.value.quantity,
-      order: prizeForm.value.order
-    })
-    
-    clearForm()
-  }
+function clearForm() {
+  prizeForm.value = blankPrize()
 }
 
-const clearForm = () => {
-  prizeForm.value = {
-    title: '',
-    description: '',
-    quantity: 1,
-    order: prizesStore.totalPrizes + 1
-  }
+async function addSinglePrize() {
+  if (prizeForm.value.title.trim() && await prizesStore.addPrize(prizeForm.value)) clearForm()
 }
 
-const addBulkPrizes = () => {
-  const prizeNames = bulkPrizes.value
-    .split('\n')
-    .map(name => name.trim())
-    .filter(name => name.length > 0)
-  
-  prizeNames.forEach((name, index) => {
-    prizesStore.addPrize({
-      title: name,
-      description: '',
-      quantity: 1,
-      remainingQuantity: 1,
-      order: prizesStore.totalPrizes + index + 1
-    })
-  })
-  
-  bulkPrizes.value = ''
+async function addBulkPrizes() {
+  const firstOrder = nextOrder()
+  const entries = bulkPrizes.value.split('\n').map(name => name.trim()).filter(Boolean)
+    .map((title, index) => ({ title, quantity: 1, order: firstOrder + index }))
+  if (entries.length && await prizesStore.addPrizes(entries)) bulkPrizes.value = ''
 }
 
-const handleCSVUpload = (event: Event) => {
-  const file = (event.target as HTMLInputElement).files?.[0]
-  if (file && file.type === 'text/csv') {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const csvData = e.target?.result as string
-      if (csvData) {
-        importPrizesFromCSV(csvData)
-      }
-    }
-    reader.readAsText(file)
-    
-    // Reset file input
-    if (csvFileInput.value) {
-      csvFileInput.value.value = ''
-    }
-  }
-}
-
-const importPrizesFromCSV = (csvData: string) => {
-  // Remove BOM if present and trim
-  const cleaned = csvData.replace(/^\uFEFF/, '').trim()
-  if (!cleaned) {
-    alert('❌ CSV 檔案是空的！')
-    return
-  }
-
-  // Split into lines (handle both \n and \r\n)
-  const lines = cleaned.split(/\r?\n/).filter(line => line.trim())
-  if (lines.length < 2) {
-    alert('❌ CSV 檔案至少需要標題列和一筆資料！')
-    return
-  }
-
-  // Parse CSV row (handle quoted fields with commas)
-  const parseCSVRow = (row: string): string[] => {
-    const result: string[] = []
-    let current = ''
-    let inQuotes = false
-    
-    for (let i = 0; i < row.length; i++) {
-      const char = row[i]
-      const nextChar = row[i + 1]
-      
-      if (char === '"') {
-        if (inQuotes && nextChar === '"') {
-          current += '"'
-          i++
-        } else {
-          inQuotes = !inQuotes
-        }
-      } else if (char === ',' && !inQuotes) {
-        result.push(current.trim())
-        current = ''
-      } else {
-        current += char
-      }
-    }
-    result.push(current.trim())
-    return result
-  }
-
-  const headerRow = parseCSVRow(lines[0])
-  
-  // Map headers (support both Chinese and English)
-  const headerMap: { [key: string]: number } = {}
-  headerRow.forEach((header, index) => {
-    const normalized = header.trim().toLowerCase()
-    if (normalized === 'title' || normalized === 'name' || normalized === '獎品名稱' || normalized === '奖品名称' || normalized === '名稱' || normalized === '名称') {
-      headerMap.title = index
-    } else if (normalized === 'description' || normalized === 'desc' || normalized === '描述') {
-      headerMap.description = index
-    } else if (normalized === 'quantity' || normalized === 'qty' || normalized === '數量' || normalized === '数量') {
-      headerMap.quantity = index
-    } else if (normalized === 'order' || normalized === '順序' || normalized === '顺序') {
-      headerMap.order = index
-    }
-  })
-
-  // Check if title column exists
-  if (headerMap.title === undefined) {
-    alert('❌ 找不到「獎品名稱」欄位！\n\n請確認 CSV 檔案包含以下任一標題:\n• 獎品名稱\n• title\n• name')
-    return
-  }
-
-  const newPrizes: any[] = []
-  const startOrder = prizesStore.totalPrizes + 1
-
-  for (let i = 1; i < lines.length; i++) {
-    const values = parseCSVRow(lines[i])
-    
-    // Skip empty lines
-    if (!values.some(v => v.trim())) continue
-    
-    const title = values[headerMap.title]?.trim() || ''
-    if (!title) continue
-
-    const quantity = headerMap.quantity !== undefined 
-      ? parseInt(values[headerMap.quantity] || '1') || 1
-      : 1
-
-    const order = headerMap.order !== undefined
-      ? parseInt(values[headerMap.order] || String(startOrder + i - 1)) || (startOrder + i - 1)
-      : (startOrder + i - 1)
-
-    const prize = {
-      title,
-      description: headerMap.description !== undefined ? values[headerMap.description]?.trim() || '' : '',
-      quantity,
-      remainingQuantity: quantity,
-      order
-    }
-    
-    newPrizes.push(prize)
-  }
-
-  if (newPrizes.length > 0) {
-    newPrizes.forEach(prize => prizesStore.addPrize(prize))
-    alert(`✅ 成功匯入 ${newPrizes.length} 項獎品！`)
-  } else {
-    alert('❌ 未找到有效的獎品資料！\n請確認 CSV 格式正確。')
+async function handleCSVUpload(event: Event) {
+  const sessionId = sessionsStore.activeSessionId
+  try {
+    const text = await readImportFile(event)
+    if (text === null) return
+    const entries = prizesFromCsv(text, nextOrder())
+    if (await prizesStore.addPrizes(entries, sessionId)) alert(`已匯入 ${entries.length} 項獎品。`)
+  } catch (error) {
+    alert(error instanceof Error ? error.message : '無法讀取 CSV 檔案。')
   }
 }
 </script>

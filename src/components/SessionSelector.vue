@@ -11,6 +11,8 @@
       <div class="relative flex-1 min-w-[200px] max-w-[400px]">
         <select
           v-model="selectedSessionId"
+          aria-label="抽獎場次"
+          :disabled="sessionsStore.mutationDisabled"
           @change="handleSessionChange"
           class="w-full px-4 py-2.5 pr-10 text-sm font-medium border-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all cursor-pointer appearance-none bg-white"
           :style="{ 
@@ -48,7 +50,7 @@
           @click="showDeleteConfirm = true"
           class="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
           title="刪除場次"
-          :disabled="sessionsList.length <= 1"
+          :disabled="sessionsList.length <= 1 || sessionsStore.mutationDisabled"
           :class="{ 'opacity-50 cursor-not-allowed': sessionsList.length <= 1 }"
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -61,6 +63,7 @@
           @click="showNewSessionModal = true"
           class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
           title="建立新場次"
+          :disabled="sessionsStore.mutationDisabled"
         >
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
@@ -111,7 +114,7 @@
           <button
             @click="createNewSession"
             class="flex-1 btn-primary"
-            :disabled="!newSessionName.trim()"
+            :disabled="!newSessionName.trim() || sessionsStore.mutationDisabled"
             :class="{ 'opacity-50 cursor-not-allowed': !newSessionName.trim() }"
           >
             建立場次
@@ -154,6 +157,7 @@
         <div class="flex gap-3 mt-6">
           <button
             @click="confirmDeleteSession"
+            :disabled="sessionsStore.mutationDisabled"
             class="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors font-medium"
           >
             確認刪除
@@ -224,18 +228,20 @@ watch(() => sessionsStore.activeSessionId, (newId) => {
   }
 })
 
-const handleSessionChange = () => {
-  if (selectedSessionId.value) {
-    sessionsStore.setActiveSession(selectedSessionId.value)
-  }
+const handleSessionChange = async () => {
+  if (selectedSessionId.value) await sessionsStore.setActiveSession(selectedSessionId.value)
+  selectedSessionId.value = sessionsStore.activeSessionId
 }
 
-const selectSession = (sessionId: string) => {
+const selectSession = async (sessionId: string) => {
   selectedSessionId.value = sessionId
-  sessionsStore.setActiveSession(sessionId)
+  await handleSessionChange()
+  currentSwipeIndex.value = Math.max(0, sessionsList.value.findIndex(s => s.id === selectedSessionId.value))
+  updateSwipePosition()
 }
 
 const handleTouchStart = (e: TouchEvent) => {
+  if (sessionsStore.mutationDisabled) return
   swipeStartX.value = e.touches[0].clientX
   isSwipping.value = true
 }
@@ -277,21 +283,16 @@ const updateSwipePosition = () => {
   swipeOffset.value = -(currentSwipeIndex.value * containerWidth)
 }
 
-const createNewSession = () => {
-  if (newSessionName.value.trim()) {
-    const newSession = sessionsStore.createSession(newSessionName.value.trim(), newSessionColor.value)
-    selectSession(newSession.id)
-    
-    // Reset form
+const createNewSession = async () => {
+  if (newSessionName.value.trim() && await sessionsStore.createSession(newSessionName.value, newSessionColor.value)) {
     newSessionName.value = ''
     newSessionColor.value = '#3b82f6'
     showNewSessionModal.value = false
   }
 }
 
-const confirmDeleteSession = () => {
-  if (sessionsStore.activeSessionId && sessionsList.value.length > 1) {
-    sessionsStore.deleteSession(sessionsStore.activeSessionId)
+const confirmDeleteSession = async () => {
+  if (sessionsStore.activeSessionId && await sessionsStore.deleteSession(sessionsStore.activeSessionId)) {
     showDeleteConfirm.value = false
   }
 }

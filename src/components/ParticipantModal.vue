@@ -42,7 +42,7 @@
             />
             <button 
               @click="addSingleParticipant"
-              :disabled="!singleParticipant.name.trim()"
+              :disabled="sessionsStore.mutationDisabled || !singleParticipant.name.trim()"
               class="btn-primary w-full"
               :class="{ 'opacity-50 cursor-not-allowed': !singleParticipant.name.trim() }"
             >
@@ -58,8 +58,8 @@
               上傳包含以下欄位的 CSV 檔案: 姓名, 電子郵件, 職位, 群組
             </div>
             <input
-              ref="fileInput"
               type="file"
+              :disabled="sessionsStore.mutationDisabled"
               accept=".csv"
               @change="handleFileUpload"
               class="w-full p-2 border border-gray-300 rounded-md"
@@ -82,7 +82,7 @@
           ></textarea>
           <button 
             @click="addBulkParticipants"
-            :disabled="!bulkNames.trim()"
+            :disabled="sessionsStore.mutationDisabled || !bulkNames.trim()"
             class="btn-secondary w-full mt-2"
             :class="{ 'opacity-50 cursor-not-allowed': !bulkNames.trim() }"
           >
@@ -98,70 +98,41 @@
 import { ref } from 'vue'
 import { useParticipantsStore } from '@/stores/participants'
 
+import { useSessionsStore } from '@/stores/sessions'
+import { participantsFromCsv } from '@/domain/csv'
+import { readImportFile } from '@/domain/files'
+
+const sessionsStore = useSessionsStore()
 const participantsStore = useParticipantsStore()
 
 defineEmits<{
   close: []
 }>()
 
-const singleParticipant = ref({
-  name: '',
-  email: '',
-  position: '',
-  group: ''
-})
-
+const blankParticipant = () => ({ name: '', email: '', position: '', group: '' })
+const singleParticipant = ref(blankParticipant())
 const bulkNames = ref('')
-const fileInput = ref<HTMLInputElement | null>(null)
 
-const addSingleParticipant = () => {
-  if (singleParticipant.value.name.trim()) {
-    participantsStore.addParticipant({
-      name: singleParticipant.value.name.trim(),
-      email: singleParticipant.value.email.trim() || undefined,
-      position: singleParticipant.value.position.trim() || undefined,
-      group: singleParticipant.value.group.trim() || undefined
-    })
-    
-    // Reset form
-    singleParticipant.value = {
-      name: '',
-      email: '',
-      position: '',
-      group: ''
-    }
+async function addSingleParticipant() {
+  if (singleParticipant.value.name.trim() && await participantsStore.addParticipant(singleParticipant.value)) {
+    singleParticipant.value = blankParticipant()
   }
 }
 
-const addBulkParticipants = () => {
-  const names = bulkNames.value
-    .split('\n')
-    .map(name => name.trim())
-    .filter(name => name.length > 0)
-  
-  names.forEach(name => {
-    participantsStore.addParticipant({ name })
-  })
-  
-  bulkNames.value = ''
+async function addBulkParticipants() {
+  const entries = bulkNames.value.split('\n').map(name => name.trim()).filter(Boolean).map(name => ({ name }))
+  if (entries.length && await participantsStore.addParticipants(entries)) bulkNames.value = ''
 }
 
-const handleFileUpload = (event: Event) => {
-  const file = (event.target as HTMLInputElement).files?.[0]
-  if (file && file.type === 'text/csv') {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const csvData = e.target?.result as string
-      if (csvData) {
-        participantsStore.importFromCSV(csvData)
-      }
-    }
-    reader.readAsText(file)
-    
-    // Reset file input
-    if (fileInput.value) {
-      fileInput.value.value = ''
-    }
+async function handleFileUpload(event: Event) {
+  const sessionId = sessionsStore.activeSessionId
+  try {
+    const text = await readImportFile(event)
+    if (text === null) return
+    const entries = participantsFromCsv(text)
+    if (await participantsStore.addParticipants(entries, sessionId)) alert(`已匯入 ${entries.length} 位參與者。`)
+  } catch (error) {
+    alert(error instanceof Error ? error.message : '無法讀取 CSV 檔案。')
   }
 }
 </script>

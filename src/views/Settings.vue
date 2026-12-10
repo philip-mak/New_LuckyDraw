@@ -61,18 +61,7 @@
             </label>
           </div>
 
-          <div class="flex items-center">
-            <input
-              :checked="settings.allowDuplicateWinners"
-              @change="updateSetting('allowDuplicateWinners', ($event.target as HTMLInputElement).checked)"
-              type="checkbox"
-              id="allowDuplicates"
-              class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-            />
-            <label for="allowDuplicates" class="ml-2 block text-sm text-gray-900">
-              允許同一人多次獲獎
-            </label>
-          </div>
+          <p class="text-sm text-gray-600">每位參與者在同一場次最多獲獎一次。</p>
         </div>
       </div>
 
@@ -117,7 +106,7 @@
             <button @click="exportAllData" class="btn-secondary">
               📤 匯出所有資料
             </button>
-            <button @click="importData" class="btn-secondary">
+            <button @click="importData" :disabled="sessionsStore.mutationDisabled" class="btn-secondary">
               📥 匯入資料
             </button>
           </div>
@@ -125,16 +114,16 @@
           <div class="border-t pt-4">
             <h3 class="text-sm font-medium text-gray-900 mb-2">重設選項</h3>
             <div class="flex gap-2 flex-wrap">
-              <button @click="resetParticipants" class="btn-secondary text-sm">
+              <button @click="resetParticipants" :disabled="sessionsStore.mutationDisabled" class="btn-secondary text-sm">
                 重設參與者
               </button>
-              <button @click="resetPrizes" class="btn-secondary text-sm">
+              <button @click="resetPrizes" :disabled="sessionsStore.mutationDisabled" class="btn-secondary text-sm">
                 重設獎品
               </button>
               <button @click="resetSettings" class="btn-secondary text-sm">
                 重設設定
               </button>
-              <button @click="resetAll" class="btn-danger text-sm">
+              <button @click="resetAll" :disabled="sessionsStore.mutationDisabled" class="btn-danger text-sm">
                 重設所有
               </button>
             </div>
@@ -161,6 +150,7 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useParticipantsStore } from '@/stores/participants'
 import { usePrizesStore } from '@/stores/prizes'
 import { useSettingsStore } from '@/stores/settings'
+import { downloadFile, readImportFile } from '@/domain/files'
 
 const participantsStore = useParticipantsStore()
 const prizesStore = usePrizesStore()
@@ -171,68 +161,39 @@ const { updateSetting, resetSettings } = settingsStore
 const sessionsStore = useSessionsStore()
 const fileInput = ref<HTMLInputElement | null>(null)
 
-const exportAllData = () => {
-  const data = {
-    participants: participantsStore.participants,
-    prizes: prizesStore.prizes,
-    settings: settings.value,
-    schemaVersion: 1,
-    name: sessionsStore.activeSession?.name,
-    exportDate: new Date().toISOString()
-  }
-  
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-  const url = window.URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  
-  link.href = url
-  link.download = `lucky-draw-data-${new Date().toISOString().split('T')[0]}.json`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  window.URL.revokeObjectURL(url)
+function exportAllData() {
+  const data = sessionsStore.activeSessionId && sessionsStore.exportSession(sessionsStore.activeSessionId)
+  if (!data) return
+  downloadFile(JSON.stringify(data, null, 2), 'application/json', `lucky-draw-data-${data.exportDate.slice(0, 10)}.json`)
 }
 
-const importData = () => {
+function importData() {
   fileInput.value?.click()
 }
 
-const handleFileImport = (event: Event) => {
-  const file = (event.target as HTMLInputElement).files?.[0]
-  if (file && file.size <= 5 * 1024 * 1024) {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      try {
-        const data = JSON.parse(e.target?.result as string)
-        
-        const session = sessionsStore.importSession((typeof data.name === 'string' ? data.name : '備份') + '（還原）', data)
-        sessionsStore.setActiveSession(session.id)
-        alert('資料已還原至新場次，原場次保留。')
-      } catch (error) {
-        alert('匯入資料時發生錯誤，請檢查檔案格式。')
-      }
-    }
-    reader.readAsText(file)
+async function handleFileImport(event: Event) {
+  try {
+    const text = await readImportFile(event)
+    if (text === null) return
+    const data: unknown = JSON.parse(text)
+    const session = await sessionsStore.importSession(data, '備份', true)
+    if (session) alert('資料已還原至新場次，原場次保留。')
+  } catch (error) {
+    alert(error instanceof SyntaxError ? 'JSON 檔案格式錯誤。' : error instanceof Error ? error.message : '無法讀取備份。')
   }
 }
 
-const resetParticipants = () => {
-  if (confirm('您確定要移除所有參與者嗎？')) {
-    participantsStore.clearAllParticipants()
-  }
+async function resetParticipants() {
+  if (confirm('您確定要移除所有參與者嗎？')) await participantsStore.clearAllParticipants()
 }
 
-const resetPrizes = () => {
-  if (confirm('您確定要移除所有獎品嗎？')) {
-    prizesStore.clearAllPrizes()
-  }
+async function resetPrizes() {
+  if (confirm('您確定要移除所有獎品嗎？')) await prizesStore.clearAllPrizes()
 }
 
-const resetAll = () => {
-  if (confirm('您確定要重設所有內容嗎？這將移除所有資料且無法復原。')) {
-    participantsStore.clearAllParticipants()
-    prizesStore.clearAllPrizes()
-    resetSettings()
-  }
+async function resetAll() {
+  const session = sessionsStore.activeSession
+  if (session && confirm('您確定要清除目前場次的所有資料並重設設定嗎？此操作無法復原。') &&
+      await sessionsStore.clearSessionData(session.id)) resetSettings()
 }
 </script>

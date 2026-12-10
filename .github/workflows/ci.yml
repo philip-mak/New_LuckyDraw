@@ -4,9 +4,15 @@ on:
     branches: [main]
   push:
     branches: ['fix/v2.1.1-stability']
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+    env:
+      VITE_BASE_PATH: /New_LuckyDraw/
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,15 +21,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run type-check
+      - run: npm run test:coverage
       - run: npm run build
-      - run: npm install --no-save --package-lock=false @playwright/test@1.51.1
       - run: npx playwright install --with-deps chromium
-      - run: |
-          npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/preview.log 2>&1 &
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/New_LuckyDraw/ && break; sleep 1; done
-          npx playwright test tests/draw.spec.cjs
+      - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: success()
         with:
           name: v2.1.1-preview
           path: dist/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-test-reports
+          path: |
+            coverage/coverage-summary.json
+            playwright-report/
+            test-results/
