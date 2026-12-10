@@ -60,6 +60,7 @@ export const useParticipantsStore = defineStore('participants', () => {
   }
 
   const removeParticipant = (id: string) => {
+    if (participants.value.some(p => p.id === id && p.isWinner)) { alert('不可刪除已獲獎參加者'); return }
     if (!sessionsStore.activeSession) return
     
     const updated = participants.value.filter(p => p.id !== id)
@@ -67,6 +68,7 @@ export const useParticipantsStore = defineStore('participants', () => {
   }
 
   const updateParticipant = (id: string, updates: Partial<Participant>) => {
+    if (participants.value.some(p => p.id === id && p.isWinner)) { alert('不可修改已獲獎參加者'); return }
     if (!sessionsStore.activeSession) return
     
     const updated = participants.value.map(p =>
