@@ -76,19 +76,7 @@ export const useParticipantsStore = defineStore('participants', () => {
   }
 
   const selectParticipant = (id: string) => {
-    if (!sessionsStore.activeSession) return
-    
-    const updated = participants.value.map(p => ({
-      ...p,
-      isSelected: p.id === id
-    }))
-    
-    const participant = updated.find(p => p.id === id)
-    if (participant) {
-      selectedParticipant.value = participant
-    }
-    
-    sessionsStore.updateSessionData({ participants: updated })
+    selectedParticipant.value = participants.value.find(p => p.id === id) || null
   }
 
   const markAsWinner = (id: string, prize?: string) => {
@@ -106,15 +94,7 @@ export const useParticipantsStore = defineStore('participants', () => {
   }
 
   const clearSelection = () => {
-    if (!sessionsStore.activeSession) return
-    
-    const updated = participants.value.map(p => ({
-      ...p,
-      isSelected: false
-    }))
-    
     selectedParticipant.value = null
-    sessionsStore.updateSessionData({ participants: updated })
   }
 
   const resetAllWinners = () => {
