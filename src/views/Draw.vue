@@ -239,7 +239,6 @@ const availablePrizes = computed(() => {
 const {
   selectParticipant,
   clearSelection,
-  resetAllWinners
 } = participantsStore
 
 const { 
@@ -261,7 +260,7 @@ let drawInterval: number | null = null
 let roundCount = 0
 
 const startDraw = () => {
-  if (isDrawing.value || drawInterval !== null || currentWinners.value.length > 0) return
+  if (sessionsStore.storageBlocked || sessionsStore.drawLocked || isDrawing.value || drawInterval !== null || currentWinners.value.length > 0) return
   if (!availableWinnerCounts.value.includes(winnersToSelect.value)) return
   roundCount = winnersToSelect.value
   
@@ -404,8 +403,7 @@ const redraw = () => {
 const resetDraw = () => {
   if (isDrawing.value || currentWinners.value.length > 0) return
   if (confirm('您確定要重設所有獲獎者嗎？此操作無法復原。')) {
-    resetAllWinners()
-    prizesStore.resetAllPrizes()
+    if (!sessionsStore.resetResults()) { alert('無法儲存重設結果'); return }
     currentWinners.value = []
     currentDrawPrizeIds.value = []
     clearSelection()
