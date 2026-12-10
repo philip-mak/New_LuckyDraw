@@ -204,6 +204,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { onBeforeRouteLeave } from 'vue-router'
 import { useParticipantsStore } from '@/stores/participants'
 import { usePrizesStore } from '@/stores/prizes'
 import { useSessionsStore } from '@/stores/sessions'
@@ -258,6 +259,12 @@ const availableWinnerCounts = computed(() => {
 
 let drawInterval: number | null = null
 let roundCount = 0
+const randomIndexFor = (length: number) => {
+  const limit = Math.floor(4294967296 / length) * length
+  const buffer = new Uint32Array(1)
+  do { crypto.getRandomValues(buffer) } while (buffer[0] >= limit)
+  return buffer[0] % length
+}
 
 const startDraw = () => {
   if (sessionsStore.storageBlocked || sessionsStore.drawLocked || isDrawing.value || drawInterval !== null || currentWinners.value.length > 0) return
@@ -278,13 +285,13 @@ const startDraw = () => {
   currentDrawPrizeIds.value = [] // Reset prize tracking
   clearSelection()
   
-  let progress = 0
+  const startedAt = performance.now()
   const totalDuration = Number.isFinite(settings.value.animationDuration) && settings.value.animationDuration > 0 ? settings.value.animationDuration : 3000
   const intervalTime = 50 // Update every 50ms
-  const progressIncrement = (intervalTime / totalDuration) * 100
+
   
   drawInterval = setInterval(() => {
-    progress += progressIncrement
+    const progress = Math.min(100, (performance.now() - startedAt) / totalDuration * 100)
     updateDrawProgress(progress)
     
     // Randomly select participants during animation
@@ -353,7 +360,7 @@ const finalizeDraw = () => {
     const assignedPrize = availablePrizesList[0]
     
     // Select random participant
-    const randomIndex = Math.floor(Math.random() * availableParticipants.length)
+    const randomIndex = randomIndexFor(availableParticipants.length)
     const winner = availableParticipants.splice(randomIndex, 1)[0]
     
     // Assign prize to winner
@@ -363,9 +370,9 @@ const finalizeDraw = () => {
       isWinner: true  // Set isWinner to true for rainbow animation
     })
     
-    // Consume the prize immediately (this updates the store)
+    // Reserve only in the local round snapshot; persist on confirmation.
     assignedPrize.remainingQuantity--
-    // Track this prize so we can return it if redrawing
+    // Track the prize ID for the atomic confirmation.
     currentDrawPrizeIds.value.push(assignedPrize.id)
   }
   
@@ -429,6 +436,13 @@ onMounted(() => {
   // Set initial winner count
   if (activeParticipants.value.length > 0) {
     winnersToSelect.value = availableWinnerCounts.value.length > 0 ? 1 : 0
+  }
+})
+
+onBeforeRouteLeave(() => {
+  if (isDrawing.value || currentWinners.value.length) {
+    if (!confirm('本輪尚未確認，離開將取消本輪。確定離開？')) return false
+    stopDraw()
   }
 })
 
