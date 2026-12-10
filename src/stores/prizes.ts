@@ -20,6 +20,7 @@ export const usePrizesStore = defineStore('prizes', () => {
   const totalPrizes = computed(() => prizes.value.length)
 
   const addPrize = (prize: Omit<Prize, 'id'>) => {
+    if (!Number.isSafeInteger(prize.quantity) || prize.quantity < 1) { alert('獎品數量必須為正整數'); return }
     if (!sessionsStore.activeSession) return
     
     const newPrize: Prize = {
@@ -33,6 +34,7 @@ export const usePrizesStore = defineStore('prizes', () => {
   }
 
   const addPrizes = (prizeList: Omit<Prize, 'id'>[]) => {
+    if (prizeList.some(p => !Number.isSafeInteger(p.quantity) || p.quantity < 1)) { alert('獎品數量必須為正整數'); return }
     if (!sessionsStore.activeSession) return
     
     const newPrizes = prizeList.map(p => ({
@@ -46,6 +48,7 @@ export const usePrizesStore = defineStore('prizes', () => {
   }
 
   const removePrize = (id: string) => {
+    if (prizes.value.some(p => p.id === id && p.remainingQuantity !== p.quantity)) { alert('不可刪除已派發的獎品'); return }
     if (!sessionsStore.activeSession) return
     
     const updated = prizes.value.filter(p => p.id !== id)
@@ -55,6 +58,11 @@ export const usePrizesStore = defineStore('prizes', () => {
   const updatePrize = (id: string, updates: Partial<Prize>) => {
     if (!sessionsStore.activeSession) return
     
+    const original = prizes.value.find(p => p.id === id)
+    if (!original) return
+    const issued = original.quantity - original.remainingQuantity
+    if (updates.quantity !== undefined && (!Number.isSafeInteger(updates.quantity) || updates.quantity < Math.max(1, issued))) { alert('獎品數量無效'); return }
+    if (issued > 0 && updates.title !== undefined && updates.title !== original.title) { alert('不可更改已派發獎品名稱'); return }
     const updated = prizes.value.map(p => {
       if (p.id !== id) return p
       
@@ -62,10 +70,7 @@ export const usePrizesStore = defineStore('prizes', () => {
       
       // Ensure remaining quantity doesn't exceed total quantity
       if (updates.quantity !== undefined) {
-        updatedPrize.remainingQuantity = Math.min(
-          updatedPrize.remainingQuantity,
-          updates.quantity
-        )
+        updatedPrize.remainingQuantity = updates.quantity - issued
       }
       
       return updatedPrize
