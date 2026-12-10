@@ -79,7 +79,7 @@
               <label class="text-sm font-medium text-gray-700 whitespace-nowrap">抽取人數:</label>
               <select 
                 v-model="winnersToSelect"
-                :disabled="isDrawing"
+                :disabled="isDrawing || currentWinners.length > 0"
                 class="p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
                 :class="{ 'opacity-50 cursor-not-allowed': isDrawing }"
               >
@@ -93,9 +93,9 @@
               <button 
                 v-if="!isDrawing"
                 @click="startDraw"
-                :disabled="activeParticipants.length === 0 || winnersToSelect === 0"
+                :disabled="activeParticipants.length === 0 || !availableWinnerCounts.includes(winnersToSelect) || currentWinners.length > 0"
                 class="btn-primary party-start px-8 py-3 text-lg font-semibold"
-                :class="{ 'opacity-50 cursor-not-allowed': activeParticipants.length === 0 || winnersToSelect === 0 }"
+                :class="{ 'opacity-50 cursor-not-allowed': activeParticipants.length === 0 || !availableWinnerCounts.includes(winnersToSelect) || currentWinners.length > 0 }"
               >
                 🎁 開始抽取 {{ winnersToSelect }} 名
               </button>
@@ -110,6 +110,7 @@
               
               <button 
                 v-if="winners.length > 0"
+                :disabled="isDrawing || currentWinners.length > 0"
                 @click="resetDraw"
                 class="btn-secondary"
               >
@@ -201,7 +202,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useParticipantsStore } from '@/stores/participants'
 import { usePrizesStore } from '@/stores/prizes'
@@ -248,27 +249,24 @@ const {
   returnPrize
 } = prizesStore
 
-const { 
-  settings,
-  isDrawing,
-  drawProgress,
-  startDrawing,
-  stopDrawing,
-  updateDrawProgress
-} = settingsStore
+const { settings, isDrawing, drawProgress } = storeToRefs(settingsStore)
+const { startDrawing, stopDrawing, updateDrawProgress } = settingsStore
 
 const currentPrize = computed(() => getNextAvailablePrize())
 
 // Calculate available winner count options
 const availableWinnerCounts = computed(() => {
-  const maxWinners = Math.min(activeParticipants.value.length, 20) // Cap at 20 for UI reasons
+  const maxWinners = Math.min(activeParticipants.value.length, availablePrizes.value.reduce((sum, prize) => sum + Math.max(0, Math.floor(prize.remainingQuantity)), 0), 20) // Cap at 20 for UI reasons
   return Array.from({ length: maxWinners }, (_, i) => i + 1)
 })
 
 let drawInterval: number | null = null
+let roundCount = 0
 
 const startDraw = () => {
-  if (activeParticipants.value.length === 0 || winnersToSelect.value === 0) return
+  if (isDrawing.value || drawInterval !== null || currentWinners.value.length > 0) return
+  if (!availableWinnerCounts.value.includes(winnersToSelect.value)) return
+  roundCount = winnersToSelect.value
   
   // Check if there are any available prizes before starting
   if (availablePrizes.value.length === 0) {
@@ -283,7 +281,7 @@ const startDraw = () => {
   clearSelection()
   
   let progress = 0
-  const totalDuration = settings.animationDuration
+  const totalDuration = Number.isFinite(settings.value.animationDuration) && settings.value.animationDuration > 0 ? settings.value.animationDuration : 3000
   const intervalTime = 50 // Update every 50ms
   const progressIncrement = (intervalTime / totalDuration) * 100
   
@@ -292,7 +290,7 @@ const startDraw = () => {
     updateDrawProgress(progress)
     
     // Randomly select participants during animation
-    if (progress < 90) {
+    if (progress < 90 && activeParticipants.value.length > 0) {
       // Clear previous selection first to ensure only one card animates
       clearSelection()
       
@@ -318,6 +316,7 @@ const stopDraw = () => {
 }
 
 const finalizeDraw = () => {
+  if (drawInterval === null || !isDrawing.value) return
   if (drawInterval) {
     clearInterval(drawInterval)
     drawInterval = null
@@ -329,19 +328,14 @@ const finalizeDraw = () => {
   // Select multiple winners
   const availableParticipants = [...activeParticipants.value]
   const newWinners: Participant[] = []
-  const numberOfWinners = Math.min(winnersToSelect.value, availableParticipants.length)
+  const numberOfWinners = Math.min(roundCount, availableParticipants.length)
   
   for (let i = 0; i < numberOfWinners; i++) {
     // Get fresh list of available prizes (sorted by order)
     const availablePrizesList = prizesStore.availablePrizes
     
     if (availablePrizesList.length === 0) {
-      // Return all prizes consumed so far in this draw
-      currentDrawPrizeIds.value.forEach(prizeId => {
-        returnPrize(prizeId)
-      })
-      currentDrawPrizeIds.value = []
-      
+      // Keep prizes already allocated to the displayed winners.
       // Show alert only once with the correct count
       if (newWinners.length > 0) {
         alert(`⚠️ 只有 ${newWinners.length} 個可用獎品！\n已抽取 ${newWinners.length} 位獲獎者。`)
@@ -398,11 +392,12 @@ const redraw = () => {
   currentDrawPrizeIds.value = []
   clearSelection()
   if (activeParticipants.value.length > 0) {
-    setTimeout(() => startDraw(), 500)
+    startDraw()
   }
 }
 
 const resetDraw = () => {
+  if (isDrawing.value || currentWinners.value.length > 0) return
   if (confirm('您確定要重設所有獲獎者嗎？此操作無法復原。')) {
     resetAllWinners()
     prizesStore.resetAllPrizes()
@@ -415,11 +410,10 @@ const resetDraw = () => {
 
 // Watch for changes in active participants and adjust winner selection
 watch(
-  () => activeParticipants.value.length,
+  () => availableWinnerCounts.value.length,
   (newCount) => {
-    if (winnersToSelect.value > newCount) {
-      winnersToSelect.value = Math.max(1, newCount)
-    }
+    if (isDrawing.value || currentWinners.value.length > 0) return
+    winnersToSelect.value = Math.min(Math.max(1, winnersToSelect.value), newCount)
   }
 )
 
@@ -431,7 +425,16 @@ onMounted(() => {
   
   // Set initial winner count
   if (activeParticipants.value.length > 0) {
-    winnersToSelect.value = 1
+    winnersToSelect.value = availableWinnerCounts.value.length > 0 ? 1 : 0
+  }
+})
+
+onUnmounted(() => {
+  if (drawInterval !== null) {
+    clearInterval(drawInterval)
+    drawInterval = null
+    stopDrawing()
+    clearSelection()
   }
 })
 </script>
