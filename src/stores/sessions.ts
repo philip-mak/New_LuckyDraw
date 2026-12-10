@@ -202,14 +202,21 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   const importSession = (name: string, data: any, color: string = '#3b82f6') => {
-    const newSession = createSession(name, color)
-    
-    updateSession(newSession.id, {
-      participants: data.participants || [],
-      prizes: data.prizes || [],
-      winners: data.winners || []
+    if (drawLocked.value || storageBlocked.value) throw new Error('Storage locked')
+    if (!data || !Array.isArray(data.participants) || !Array.isArray(data.prizes)) throw new Error('Invalid backup')
+    const participants: Participant[] = data.participants.map((p: Participant) => {
+      if (!p || typeof p.id !== 'string' || typeof p.name !== 'string' || !p.name.trim() || (p.isWinner !== undefined && typeof p.isWinner !== 'boolean')) throw new Error('Invalid participant')
+      return { ...p, isSelected: false }
     })
-    
+    const prizes: Prize[] = data.prizes.map((p: Prize) => {
+      if (!p || typeof p.id !== 'string' || typeof p.title !== 'string' || !p.title.trim() || !Number.isSafeInteger(p.quantity) || p.quantity < 1 || !Number.isSafeInteger(p.remainingQuantity) || p.remainingQuantity < 0 || p.remainingQuantity > p.quantity || !Number.isSafeInteger(p.order)) throw new Error('Invalid prize')
+      return { ...p }
+    })
+    if (new Set(participants.map(p => p.id)).size !== participants.length || new Set(prizes.map(p => p.id)).size !== prizes.length) throw new Error('Duplicate IDs')
+    const newSession: DrawSession = { id: crypto.randomUUID(), name, color, createdAt: new Date().toISOString(), lastModified: new Date().toISOString(), participants, prizes, winners: participants.filter(p => p.isWinner) }
+    const next = [...sessions.value, newSession]
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    sessions.value = next
     return newSession
   }
 
