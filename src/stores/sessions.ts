@@ -45,6 +45,12 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   const drawLocked = ref(false)
   const storageBlocked = ref(false)
+  window.addEventListener('storage', event => {
+    if (event.key === STORAGE_KEY || event.key === null) {
+      storageBlocked.value = true
+      alert('另一個分頁已修改抽獎資料。請重新整理後使用單一分頁操作。')
+    }
+  })
   const resetResults = () => {
     if (drawLocked.value || storageBlocked.value || !activeSession.value) return false
     const id = activeSession.value.id
@@ -213,6 +219,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       return { ...p }
     })
     if (new Set(participants.map(p => p.id)).size !== participants.length || new Set(prizes.map(p => p.id)).size !== prizes.length) throw new Error('Duplicate IDs')
+    const issued = prizes.reduce((sum, p) => sum + p.quantity - p.remainingQuantity, 0)
+    if (issued !== participants.filter(p => p.isWinner).length) throw new Error('Winner and inventory counts differ')
     const newSession: DrawSession = { id: crypto.randomUUID(), name, color, createdAt: new Date().toISOString(), lastModified: new Date().toISOString(), participants, prizes, winners: participants.filter(p => p.isWinner) }
     const next = [...sessions.value, newSession]
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
