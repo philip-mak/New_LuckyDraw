@@ -87,6 +87,8 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useSessionsStore } from '@/stores/sessions'
 import { useParticipantsStore } from '@/stores/participants'
 
 const participantsStore = useParticipantsStore()
@@ -94,12 +96,12 @@ const participantsStore = useParticipantsStore()
 const { 
   totalParticipants, 
   winners, 
-  activeParticipants,
-  resetAllWinners
-} = participantsStore
+  activeParticipants
+} = storeToRefs(participantsStore)
+const sessionsStore = useSessionsStore()
 
 const sortedWinners = computed(() => 
-  [...winners].sort((a, b) => (a.drawOrder || 0) - (b.drawOrder || 0))
+  [...winners.value].sort((a, b) => (a.drawOrder || 0) - (b.drawOrder || 0))
 )
 
 const exportResults = () => {
@@ -117,10 +119,10 @@ const exportResults = () => {
   ]
   
   const csvContent = csv.map(row => 
-    row.map(field => `"${field}"`).join(',')
-  ).join('\n')
+    row.map(field => { const value = String(field); const safe = /^[\s]*[=+\-@]/.test(value) ? "'" + value : value; return '"' + safe.replace(/"/g, '""') + '"' }).join(',')
+  ).join('\r\n')
   
-  const blob = new Blob([csvContent], { type: 'text/csv' })
+  const blob = new Blob(['\uFEFF', csvContent], { type: 'text/csv' })
   const url = window.URL.createObjectURL(blob)
   const link = document.createElement('a')
   
@@ -134,7 +136,7 @@ const exportResults = () => {
 
 const clearResults = () => {
   if (confirm('您確定要清除所有結果嗎？此操作無法復原。')) {
-    resetAllWinners()
+    if (!sessionsStore.resetResults()) alert('無法重設結果')
   }
 }
 </script>
