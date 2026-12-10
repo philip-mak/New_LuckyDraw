@@ -25,7 +25,7 @@ export const usePrizesStore = defineStore('prizes', () => {
     const newPrize: Prize = {
       ...prize,
       id: crypto.randomUUID(),
-      remainingQuantity: prize.remainingQuantity || prize.quantity
+      remainingQuantity: prize.remainingQuantity ?? prize.quantity
     }
     
     const updated = [...prizes.value, newPrize]
@@ -38,7 +38,7 @@ export const usePrizesStore = defineStore('prizes', () => {
     const newPrizes = prizeList.map(p => ({
       ...p,
       id: crypto.randomUUID(),
-      remainingQuantity: p.remainingQuantity || p.quantity
+      remainingQuantity: p.remainingQuantity ?? p.quantity
     }))
     
     const updated = [...prizes.value, ...newPrizes]
