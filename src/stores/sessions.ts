@@ -43,6 +43,28 @@ export const useSessionsStore = defineStore('sessions', () => {
     }))
   })
 
+  const drawLocked = ref(false)
+  const commitRound = (sessionId: string, awards: { participantId: string; prizeId: string }[]) => {
+    const session = activeSession.value
+    if (!drawLocked.value || !session || session.id !== sessionId || !awards.length) return false
+    const participants = session.participants.map(p => ({ ...p, isSelected: false }))
+    const prizes = session.prizes.map(p => ({ ...p }))
+    let order = participants.filter(p => p.isWinner).length
+    for (const award of awards) {
+      const p = participants.find(p => p.id === award.participantId)
+      const prize = prizes.find(p => p.id === award.prizeId)
+      if (!p || p.isWinner || !prize || !Number.isSafeInteger(prize.remainingQuantity) || prize.remainingQuantity < 1) return false
+      p.isWinner = true
+      p.prizeWon = prize.title
+      p.drawOrder = order++
+      prize.remainingQuantity--
+    }
+    const next = sessions.value.map(s => s.id === sessionId ? { ...s, participants, prizes, winners: participants.filter(p => p.isWinner), lastModified: new Date().toISOString() } : s)
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)) } catch { return false }
+    sessions.value = next
+    return true
+  }
+
   // Actions
   const createSession = (name: string, color: string = '#3b82f6') => {
     const newSession: DrawSession = {
@@ -67,6 +89,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   const deleteSession = (sessionId: string) => {
+    if (drawLocked.value) return
     const index = sessions.value.findIndex(s => s.id === sessionId)
     if (index === -1) return
 
@@ -93,6 +116,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   const setActiveSession = (sessionId: string) => {
+    if (drawLocked.value) return
     const session = sessions.value.find(s => s.id === sessionId)
     if (session) {
       activeSessionId.value = sessionId
@@ -194,6 +218,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   const clearSessionData = (sessionId: string) => {
+    if (drawLocked.value) return
     const session = sessions.value.find(s => s.id === sessionId)
     if (!session) return
 
@@ -221,6 +246,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     activeSession,
     sessionsList,
     
+    drawLocked,
+    commitRound,
     // Actions
     createSession,
     deleteSession,
