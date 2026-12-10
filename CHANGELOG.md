@@ -1,0 +1,30 @@
+# 更新紀錄 (Changelog)
+
+## [Unreleased] — 2026-12-10
+
+基於 V2.1.0 的活動緊急修正；尚非完整 V2.1.1 發布。
+
+### Fixed — 抽獎輪次控制
+- 使用 storeToRefs 保持抽獎狀態及進度的反應性。
+- 防止重複啟動計時器，固定每輪開始時選定的人數。
+- 待確認獲獎者時禁止開始下一輪及重設。
+- 可選人數受參加者及剩餘獎品數量限制（最多 20 人）。
+- 修正獎品不足時已分配獎品的退回問題。
+- 離開抽獎頁面時清除執行中的計時器；重新抽獎不再使用延遲計時器。
+- 修正提交：[a222814](https://github.com/philip-mak/New_LuckyDraw/commit/a222814885c9512e57fbdfb8c498180f6451984f)。
+
+### Changed — 聖誕 Party 2026
+- 統一首頁、全站標題及瀏覽器標題的活動品牌。
+- 紅綠金配色、節日背景、優先獎品卡片、加大抽獎按鈕及獲獎者姓名。
+- 簡化閃光動畫並支援減少動態效果偏好。
+- UI 提交：[143c421](https://github.com/philip-mak/New_LuckyDraw/commit/143c421f477085e11c81e3f62c6c25308a723e5b)。
+
+### Verification — 驗證狀態
+- 緊急修正的 GitHub Actions：Deploy to GitHub Pages #42: completed, success（記錄撰寫時）。
+- 尚未執行實際瀏覽器抽獎驗收；需測試單人、多人、快速連按、確認、重抽及庫存。
+- 未直接修改既有活動資料；既有庫存異常不會自動修復。
+- 完整交易原子性、待確認結果持久化及跨場次鎖定仍待後續修正。
+
+正式網站：https://philip-mak.github.io/New_LuckyDraw/
+
+部署紀錄：https://github.com/philip-mak/New_LuckyDraw/actions
