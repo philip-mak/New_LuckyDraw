@@ -7,6 +7,7 @@ export interface Participant {
   isSelected?: boolean
   isWinner?: boolean
   prizeWon?: string
+  prizeId?: string
   drawOrder?: number
 }
 
@@ -23,7 +24,6 @@ export interface DrawSettings {
   animationDuration: number
   showParticipantInfo: boolean
   enableSounds: boolean
-  allowDuplicateWinners: boolean
   theme: 'light' | 'dark'
   cardStyle: 'default' | 'compact' | 'detailed'
 }

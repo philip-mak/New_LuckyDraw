@@ -50,10 +50,9 @@
 </template>
 
 <script setup lang="ts">
-import { watch } from 'vue'
 import type { Participant } from '@/types'
 
-const props = defineProps<{
+defineProps<{
   participant: Participant
   isSelected?: boolean
   isDrawing?: boolean
@@ -63,12 +62,6 @@ defineEmits<{
   click: []
 }>()
 
-// Debug: Log when participant becomes a winner
-watch(() => props.participant.isWinner, (isWinner) => {
-  if (isWinner) {
-    console.log(`🏆 ${props.participant.name} is now a WINNER! Rainbow animation should be visible.`)
-  }
-})
 </script>
 
 <style scoped>

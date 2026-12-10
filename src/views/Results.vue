@@ -21,7 +21,7 @@
             </button>
             <button 
               v-if="winners.length > 0"
-              @click="clearResults" 
+              @click="clearResults" :disabled="sessionsStore.mutationDisabled"
               class="btn-danger"
             >
               🗑️ 清除所有
@@ -87,19 +87,23 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useSessionsStore } from '@/stores/sessions'
 import { useParticipantsStore } from '@/stores/participants'
+import { serializeCsv } from '@/domain/csv'
+import { downloadFile } from '@/domain/files'
 
 const participantsStore = useParticipantsStore()
 
 const { 
   totalParticipants, 
   winners, 
-  activeParticipants,
-  resetAllWinners
-} = participantsStore
+  activeParticipants
+} = storeToRefs(participantsStore)
+const sessionsStore = useSessionsStore()
 
 const sortedWinners = computed(() => 
-  [...winners].sort((a, b) => (a.drawOrder || 0) - (b.drawOrder || 0))
+  [...winners.value].sort((a, b) => (a.drawOrder || 0) - (b.drawOrder || 0))
 )
 
 const exportResults = () => {
@@ -116,25 +120,10 @@ const exportResults = () => {
     ])
   ]
   
-  const csvContent = csv.map(row => 
-    row.map(field => `"${field}"`).join(',')
-  ).join('\n')
-  
-  const blob = new Blob([csvContent], { type: 'text/csv' })
-  const url = window.URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  
-  link.href = url
-  link.download = `lucky-draw-results-${new Date().toISOString().split('T')[0]}.csv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  window.URL.revokeObjectURL(url)
+  downloadFile('\uFEFF' + serializeCsv(csv), 'text/csv', `lucky-draw-results-${new Date().toISOString().slice(0, 10)}.csv`)
 }
 
-const clearResults = () => {
-  if (confirm('您確定要清除所有結果嗎？此操作無法復原。')) {
-    resetAllWinners()
-  }
+const clearResults = async () => {
+  if (confirm('您確定要清除所有結果嗎？此操作無法復原。')) await sessionsStore.resetResults()
 }
 </script>

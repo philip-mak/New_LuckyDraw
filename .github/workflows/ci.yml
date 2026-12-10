@@ -1,0 +1,40 @@
+name: Candidate CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['fix/v2.1.1-stability']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      VITE_BASE_PATH: /New_LuckyDraw/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run type-check
+      - run: npm run test:coverage
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: v2.1.1-preview
+          path: dist/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-test-reports
+          path: |
+            coverage/coverage-summary.json
+            playwright-report/
+            test-results/

@@ -79,7 +79,7 @@
               <label class="text-sm font-medium text-gray-700 whitespace-nowrap">抽取人數:</label>
               <select 
                 v-model="winnersToSelect"
-                :disabled="isDrawing || currentWinners.length > 0"
+                :disabled="sessionsStore.mutationDisabled"
                 class="p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
                 :class="{ 'opacity-50 cursor-not-allowed': isDrawing }"
               >
@@ -93,9 +93,9 @@
               <button 
                 v-if="!isDrawing"
                 @click="startDraw"
-                :disabled="activeParticipants.length === 0 || !availableWinnerCounts.includes(winnersToSelect) || currentWinners.length > 0"
+                :disabled="sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue || !availableWinnerCounts.includes(winnersToSelect)"
                 class="btn-primary party-start px-8 py-3 text-lg font-semibold"
-                :class="{ 'opacity-50 cursor-not-allowed': activeParticipants.length === 0 || !availableWinnerCounts.includes(winnersToSelect) || currentWinners.length > 0 }"
+                :class="{ 'opacity-50 cursor-not-allowed': sessionsStore.mutationDisabled || !!sessionsStore.activeSessionIssue || !availableWinnerCounts.includes(winnersToSelect) }"
               >
                 🎁 開始抽取 {{ winnersToSelect }} 名
               </button>
@@ -110,7 +110,7 @@
               
               <button 
                 v-if="winners.length > 0"
-                :disabled="isDrawing || currentWinners.length > 0"
+                :disabled="sessionsStore.mutationDisabled"
                 @click="resetDraw"
                 class="btn-secondary"
               >
@@ -149,8 +149,9 @@
         <div class="party-award text-lg font-semibold mb-4">獲獎: {{ currentWinners[0].prizeWon }}</div>
         
         <div class="mt-6 flex flex-wrap justify-center gap-4">
-          <button @click="confirmWinners" class="btn-primary">確認獲獎者</button>
-          <button @click="redraw" class="btn-secondary">重新抽獎</button>
+          <button @click="sessionsStore.confirmRound()" :disabled="sessionsStore.storageBlocked" class="btn-primary">確認獲獎者</button>
+          <button @click="redraw" :disabled="sessionsStore.storageBlocked" class="btn-secondary">重新抽獎</button>
+          <button @click="stopDraw" class="btn-secondary">取消本輪</button>
         </div>
       </div>
 
@@ -173,8 +174,9 @@
         </div>
         
         <div class="flex flex-wrap justify-center gap-4">
-          <button @click="confirmWinners" class="btn-primary">確認所有獲獎者</button>
-          <button @click="redraw" class="btn-secondary">重新抽獎</button>
+          <button @click="sessionsStore.confirmRound()" :disabled="sessionsStore.storageBlocked" class="btn-primary">確認所有獲獎者</button>
+          <button @click="redraw" :disabled="sessionsStore.storageBlocked" class="btn-secondary">重新抽獎</button>
+          <button @click="stopDraw" class="btn-secondary">取消本輪</button>
         </div>
       </div>
 
@@ -183,10 +185,11 @@
         <ParticipantCard
           v-for="participant in activeParticipants"
           :key="participant.id"
+          v-memo="[participant, isDrawing, selectedParticipant?.id === participant.id || pendingIds.has(participant.id)]"
           :participant="participant"
           :is-drawing="isDrawing"
-          :is-selected="selectedParticipant?.id === participant.id || currentWinners.some(w => w.id === participant.id)"
-          @click="selectParticipant(participant.id)"
+          :is-selected="selectedParticipant?.id === participant.id || pendingIds.has(participant.id)"
+          @click="selectParticipant(participant)"
         />
       </div>
 
@@ -204,237 +207,90 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import { onBeforeRouteLeave } from 'vue-router'
 import { useParticipantsStore } from '@/stores/participants'
 import { usePrizesStore } from '@/stores/prizes'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
+import { maxWinners } from '@/domain/draw'
 import ParticipantCard from '@/components/ParticipantCard.vue'
-import type { Participant } from '@/types'
 
 const participantsStore = useParticipantsStore()
 const prizesStore = usePrizesStore()
 const sessionsStore = useSessionsStore()
 const settingsStore = useSettingsStore()
-
-const activeSession = computed(() => sessionsStore.activeSession)
-
-const currentWinners = ref<Participant[]>([])
+const { activeParticipants, winners, selectedParticipant } = storeToRefs(participantsStore)
+const { selectParticipant, clearSelection } = participantsStore
+const { activeSession, pendingWinners: currentWinners, roundPhase } = storeToRefs(sessionsStore)
+const { availablePrizes } = storeToRefs(prizesStore)
+const isDrawing = computed(() => roundPhase.value === 'drawing')
+const pendingIds = computed(() => new Set(currentWinners.value.map(winner => winner.id)))
+const drawProgress = ref(0)
 const winnersToSelect = ref(1)
-const selectedWinners = ref<Participant[]>([])
-const currentDrawPrizeIds = ref<string[]>([]) // Track prizes consumed in current draw
+const availableWinnerCounts = computed(() =>
+  Array.from({ length: maxWinners(activeParticipants.value, availablePrizes.value) }, (_, i) => i + 1)
+)
+let drawInterval: number | undefined
 
-// Use storeToRefs to maintain reactivity!
-const { 
-  activeParticipants, 
-  winners, 
-  selectedParticipant
-} = storeToRefs(participantsStore)
-
-// Available prizes sorted by order
-const availablePrizes = computed(() => {
-  return prizesStore.availablePrizes
-})
-
-// Get methods directly from store (these don't need refs)
-const {
-  selectParticipant,
-  markAsWinner,
-  clearSelection,
-  resetAllWinners
-} = participantsStore
-
-const { 
-  getNextAvailablePrize, 
-  consumePrize,
-  returnPrize
-} = prizesStore
-
-const { settings, isDrawing, drawProgress } = storeToRefs(settingsStore)
-const { startDrawing, stopDrawing, updateDrawProgress } = settingsStore
-
-const currentPrize = computed(() => getNextAvailablePrize())
-
-// Calculate available winner count options
-const availableWinnerCounts = computed(() => {
-  const maxWinners = Math.min(activeParticipants.value.length, availablePrizes.value.reduce((sum, prize) => sum + Math.max(0, Math.floor(prize.remainingQuantity)), 0), 20) // Cap at 20 for UI reasons
-  return Array.from({ length: maxWinners }, (_, i) => i + 1)
-})
-
-let drawInterval: number | null = null
-let roundCount = 0
-
-const startDraw = () => {
-  if (isDrawing.value || drawInterval !== null || currentWinners.value.length > 0) return
-  if (!availableWinnerCounts.value.includes(winnersToSelect.value)) return
-  roundCount = winnersToSelect.value
-  
-  // Check if there are any available prizes before starting
-  if (availablePrizes.value.length === 0) {
-    alert('❌ 沒有可用的獎品！\n請先新增獎品或重設獎品數量。')
-    return
-  }
-  
-  startDrawing()
-  currentWinners.value = []
-  selectedWinners.value = []
-  currentDrawPrizeIds.value = [] // Reset prize tracking
+function clearAnimation() {
+  window.clearInterval(drawInterval)
+  drawInterval = undefined
+  drawProgress.value = 0
   clearSelection()
-  
-  let progress = 0
-  const totalDuration = Number.isFinite(settings.value.animationDuration) && settings.value.animationDuration > 0 ? settings.value.animationDuration : 3000
-  const intervalTime = 50 // Update every 50ms
-  const progressIncrement = (intervalTime / totalDuration) * 100
-  
-  drawInterval = setInterval(() => {
-    progress += progressIncrement
-    updateDrawProgress(progress)
-    
-    // Randomly select participants during animation
-    if (progress < 90 && activeParticipants.value.length > 0) {
-      // Clear previous selection first to ensure only one card animates
-      clearSelection()
-      
-      const randomIndex = Math.floor(Math.random() * activeParticipants.value.length)
-      const randomParticipant = activeParticipants.value[randomIndex]
-      selectParticipant(randomParticipant.id)
+}
+
+function animateRound() {
+  clearAnimation()
+  const startedAt = performance.now()
+  const configuredDuration = settingsStore.settings.animationDuration
+  const duration = Number.isFinite(configuredDuration) && configuredDuration > 0 ? configuredDuration : 3000
+
+  drawInterval = window.setInterval(() => {
+    drawProgress.value = Math.min(100, (performance.now() - startedAt) / duration * 100)
+    if (drawProgress.value >= 100) {
+      clearAnimation()
+      sessionsStore.revealRound()
+    } else if (drawProgress.value < 90) {
+      const pool = activeParticipants.value
+      selectParticipant(pool[Math.floor(Math.random() * pool.length)])
     }
-    
-    // Stop at 100%
-    if (progress >= 100) {
-      finalizeDraw()
-    }
-  }, intervalTime) as unknown as number
+  }, 50)
 }
 
-const stopDraw = () => {
-  if (drawInterval) {
-    clearInterval(drawInterval)
-    drawInterval = null
-  }
-  stopDrawing()
-  currentWinners.value = []
+async function startDraw() {
+  const count = winnersToSelect.value
+  if (!availableWinnerCounts.value.includes(count)) return
+  if (await sessionsStore.startRound(count) && isDrawing.value) animateRound()
 }
 
-const finalizeDraw = () => {
-  if (drawInterval === null || !isDrawing.value) return
-  if (drawInterval) {
-    clearInterval(drawInterval)
-    drawInterval = null
-  }
-  
-  stopDrawing()
-  clearSelection() // Clear any selected participant before showing winners
-  
-  // Select multiple winners
-  const availableParticipants = [...activeParticipants.value]
-  const newWinners: Participant[] = []
-  const numberOfWinners = Math.min(roundCount, availableParticipants.length)
-  
-  for (let i = 0; i < numberOfWinners; i++) {
-    // Get fresh list of available prizes (sorted by order)
-    const availablePrizesList = prizesStore.availablePrizes
-    
-    if (availablePrizesList.length === 0) {
-      // Keep prizes already allocated to the displayed winners.
-      // Show alert only once with the correct count
-      if (newWinners.length > 0) {
-        alert(`⚠️ 只有 ${newWinners.length} 個可用獎品！\n已抽取 ${newWinners.length} 位獲獎者。`)
-      } else {
-        alert('❌ 沒有可用的獎品！\n請先新增獎品或重設獎品數量。')
-        currentWinners.value = []
-        return
-      }
-      break
-    }
-    
-    // Get the first available prize (highest priority)
-    const assignedPrize = availablePrizesList[0]
-    
-    // Select random participant
-    const randomIndex = Math.floor(Math.random() * availableParticipants.length)
-    const winner = availableParticipants.splice(randomIndex, 1)[0]
-    
-    // Assign prize to winner
-    newWinners.push({
-      ...winner,
-      prizeWon: assignedPrize.title,
-      isWinner: true  // Set isWinner to true for rainbow animation
-    })
-    
-    // Consume the prize immediately (this updates the store)
-    consumePrize(assignedPrize.id)
-    // Track this prize so we can return it if redrawing
-    currentDrawPrizeIds.value.push(assignedPrize.id)
-  }
-  
-  currentWinners.value = newWinners
+function redraw() {
+  if (sessionsStore.redrawRound()) animateRound()
 }
 
-const confirmWinners = () => {
-  if (currentWinners.value.length > 0) {
-    currentWinners.value.forEach((winner) => {
-      markAsWinner(winner.id, winner.prizeWon)
-    })
-     
-    currentWinners.value = []
-    currentDrawPrizeIds.value = [] // Clear prize tracking after confirmation
-    clearSelection()
-  }
+function stopDraw() {
+  clearAnimation()
+  sessionsStore.cancelRound()
 }
 
-const redraw = () => {
-  // Return all prizes consumed in this draw
-  currentDrawPrizeIds.value.forEach(prizeId => {
-    returnPrize(prizeId)
-  })
-  
-  currentWinners.value = []
-  currentDrawPrizeIds.value = []
-  clearSelection()
-  if (activeParticipants.value.length > 0) {
-    startDraw()
-  }
-}
-
-const resetDraw = () => {
-  if (isDrawing.value || currentWinners.value.length > 0) return
-  if (confirm('您確定要重設所有獲獎者嗎？此操作無法復原。')) {
-    resetAllWinners()
-    prizesStore.resetAllPrizes()
-    currentWinners.value = []
-    currentDrawPrizeIds.value = []
-    clearSelection()
+async function resetDraw() {
+  if (confirm('您確定要重設所有獲獎者嗎？此操作無法復原。') && await sessionsStore.resetResults()) {
     alert('✅ 已成功重設所有獲獎者和獎品數量！')
   }
 }
 
-// Watch for changes in active participants and adjust winner selection
-watch(
-  () => availableWinnerCounts.value.length,
-  (newCount) => {
-    if (isDrawing.value || currentWinners.value.length > 0) return
-    winnersToSelect.value = Math.min(Math.max(1, winnersToSelect.value), newCount)
-  }
-)
+watch([availableWinnerCounts, roundPhase], ([options, phase]) => {
+  if (phase === 'idle') winnersToSelect.value = Math.min(Math.max(1, winnersToSelect.value), options.length)
+}, { immediate: true })
 
-onMounted(() => {
-  // Clean up any existing intervals
-  if (drawInterval) {
-    clearInterval(drawInterval)
-  }
-  
-  // Set initial winner count
-  if (activeParticipants.value.length > 0) {
-    winnersToSelect.value = availableWinnerCounts.value.length > 0 ? 1 : 0
-  }
+onBeforeRouteLeave(() => {
+  if (!sessionsStore.drawLocked) return
+  if (!confirm('本輪尚未確認，離開將取消本輪。確定離開？')) return false
+  stopDraw()
 })
 
+onMounted(() => window.addEventListener('pagehide', stopDraw))
 onUnmounted(() => {
-  if (drawInterval !== null) {
-    clearInterval(drawInterval)
-    drawInterval = null
-    stopDrawing()
-    clearSelection()
-  }
+  window.removeEventListener('pagehide', stopDraw)
+  stopDraw()
 })
 </script>

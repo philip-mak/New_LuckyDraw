@@ -9,6 +9,12 @@
     <div class="bg-white border-b border-gray-200 sticky top-0 z-40 shadow-sm">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
         <SessionSelector />
+        <p v-if="sessionsStore.storageError" role="alert" class="mt-2 rounded bg-red-50 p-2 text-red-800">
+          {{ sessionsStore.storageError }}
+        </p>
+        <p v-else-if="sessionsStore.activeSessionIssue" role="alert" class="mt-2 rounded bg-amber-50 p-2 text-amber-900">
+          {{ sessionsStore.activeSessionIssue }} 此場次已停用抽獎與名單編輯。請先匯出備份並核對原始資料，再決定是否重設抽獎結果。
+        </p>
       </div>
     </div>
     
@@ -18,6 +24,9 @@
 
 <script setup lang="ts">
 import SessionSelector from '@/components/SessionSelector.vue'
+import { useSessionsStore } from '@/stores/sessions'
+
+const sessionsStore = useSessionsStore()
 </script>
 
 <style scoped>
