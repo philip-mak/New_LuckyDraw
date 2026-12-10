@@ -156,6 +156,8 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useSessionsStore } from '@/stores/sessions'
 import { useParticipantsStore } from '@/stores/participants'
 import { usePrizesStore } from '@/stores/prizes'
 import { useSettingsStore } from '@/stores/settings'
@@ -164,14 +166,18 @@ const participantsStore = useParticipantsStore()
 const prizesStore = usePrizesStore()
 const settingsStore = useSettingsStore()
 
-const { settings, updateSetting, resetSettings } = settingsStore
+const { settings } = storeToRefs(settingsStore)
+const { updateSetting, resetSettings } = settingsStore
+const sessionsStore = useSessionsStore()
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const exportAllData = () => {
   const data = {
     participants: participantsStore.participants,
     prizes: prizesStore.prizes,
-    settings: settings,
+    settings: settings.value,
+    schemaVersion: 1,
+    name: sessionsStore.activeSession?.name,
     exportDate: new Date().toISOString()
   }
   
@@ -193,29 +199,15 @@ const importData = () => {
 
 const handleFileImport = (event: Event) => {
   const file = (event.target as HTMLInputElement).files?.[0]
-  if (file && file.type === 'application/json') {
+  if (file && file.size <= 5 * 1024 * 1024) {
     const reader = new FileReader()
     reader.onload = (e) => {
       try {
         const data = JSON.parse(e.target?.result as string)
         
-        if (data.participants) {
-          participantsStore.clearAllParticipants()
-          participantsStore.addParticipants(data.participants)
-        }
-        
-        if (data.prizes) {
-          prizesStore.clearAllPrizes()
-          data.prizes.forEach((prize: any) => prizesStore.addPrize(prize))
-        }
-        
-        if (data.settings) {
-          Object.entries(data.settings).forEach(([key, value]) => {
-            updateSetting(key as keyof typeof settings, value as any)
-          })
-        }
-        
-        alert('資料匯入成功！')
+        const session = sessionsStore.importSession((typeof data.name === 'string' ? data.name : '備份') + '（還原）', data)
+        sessionsStore.setActiveSession(session.id)
+        alert('資料已還原至新場次，原場次保留。')
       } catch (error) {
         alert('匯入資料時發生錯誤，請檢查檔案格式。')
       }
