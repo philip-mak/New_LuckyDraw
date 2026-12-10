@@ -46,3 +46,19 @@ test('rapid clicks do not create overlapping rounds',async({page})=>{
  await page.getByRole('button',{name:'確認獲獎者',exact:true}).click();
  expect((await state(page)).prizes[0].remainingQuantity).toBe(9);
 });
+
+test('inventory caps next round and exhausted stock disables start',async({page})=>{
+ await draw(page,10);
+ await page.getByRole('button',{name:'確認所有獲獎者'}).click();
+ expect((await state(page)).prizes[0].remainingQuantity).toBe(0);
+ await expect(page.locator('.party-start')).toBeDisabled();
+ await expect(page.locator('.party-controls select option')).toHaveCount(0);
+});
+test('leaving unconfirmed round preserves inventory',async({page})=>{
+ await draw(page,2);
+ page.once('dialog',d=>d.accept());
+ await page.getByRole('link',{name:'← 返回首頁'}).click();
+ await expect(page).toHaveURL(/#\/$/);
+ expect((await state(page)).prizes[0].remainingQuantity).toBe(10);
+ expect((await state(page)).participants.filter(p=>p.isWinner)).toHaveLength(0);
+});
