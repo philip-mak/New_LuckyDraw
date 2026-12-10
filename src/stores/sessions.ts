@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import type { Participant, Prize } from '@/types'
 
 export interface DrawSession {
@@ -44,9 +44,18 @@ export const useSessionsStore = defineStore('sessions', () => {
   })
 
   const drawLocked = ref(false)
+  const storageBlocked = ref(false)
+  const resetResults = () => {
+    if (drawLocked.value || storageBlocked.value || !activeSession.value) return false
+    const id = activeSession.value.id
+    const next = sessions.value.map(s => s.id !== id ? s : { ...s, participants: s.participants.map(p => ({ ...p, isWinner: false, isSelected: false, prizeWon: undefined, drawOrder: undefined })), prizes: s.prizes.map(p => ({ ...p, remainingQuantity: p.quantity })), winners: [], lastModified: new Date().toISOString() })
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)) } catch { return false }
+    sessions.value = next
+    return true
+  }
   const commitRound = (sessionId: string, awards: { participantId: string; prizeId: string }[]) => {
     const session = activeSession.value
-    if (!drawLocked.value || !session || session.id !== sessionId || !awards.length) return false
+    if (storageBlocked.value || !drawLocked.value || !session || session.id !== sessionId || !awards.length) return false
     const participants = session.participants.map(p => ({ ...p, isSelected: false }))
     const prizes = session.prizes.map(p => ({ ...p }))
     let order = participants.filter(p => p.isWinner).length
@@ -67,6 +76,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   // Actions
   const createSession = (name: string, color: string = '#3b82f6') => {
+    if (drawLocked.value || storageBlocked.value) throw new Error('場次已鎖定或儲存不可用')
     const newSession: DrawSession = {
       id: `session-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
       name,
@@ -89,7 +99,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   const deleteSession = (sessionId: string) => {
-    if (drawLocked.value) return
+    if (drawLocked.value || storageBlocked.value) return
     const index = sessions.value.findIndex(s => s.id === sessionId)
     if (index === -1) return
 
@@ -104,11 +114,13 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   const updateSession = (sessionId: string, updates: Partial<Omit<DrawSession, 'id' | 'createdAt'>>) => {
+    if (drawLocked.value || storageBlocked.value) return
     const session = sessions.value.find(s => s.id === sessionId)
     if (!session) return
 
     Object.assign(session, {
       ...updates,
+      ...(updates.participants ? { winners: updates.participants.filter(p => p.isWinner) } : {}),
       lastModified: new Date().toISOString()
     })
     
@@ -116,7 +128,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   const setActiveSession = (sessionId: string) => {
-    if (drawLocked.value) return
+    if (drawLocked.value || storageBlocked.value) return
     const session = sessions.value.find(s => s.id === sessionId)
     if (session) {
       activeSessionId.value = sessionId
@@ -125,7 +137,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   const updateSessionData = (updates: Partial<Pick<DrawSession, 'participants' | 'prizes' | 'winners'>>) => {
-    if (!activeSession.value) return
+    if (drawLocked.value || storageBlocked.value || !activeSession.value) return
 
     Object.assign(activeSession.value, {
       ...updates,
@@ -137,6 +149,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   // Persistence
   const saveToLocalStorage = () => {
+    if (storageBlocked.value) return
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.value))
       if (activeSessionId.value) {
@@ -153,7 +166,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       const savedActiveId = localStorage.getItem(ACTIVE_SESSION_KEY)
       
       if (savedSessions) {
-        sessions.value = JSON.parse(savedSessions)
+        const parsed = JSON.parse(savedSessions)
+        if (!Array.isArray(parsed) || parsed.some(s => !s || typeof s.id !== 'string' || !Array.isArray(s.participants) || !Array.isArray(s.prizes))) throw new Error('Invalid session data')
+        sessions.value = parsed
       }
       
       if (savedActiveId && sessions.value.find(s => s.id === savedActiveId)) {
@@ -168,8 +183,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       }
     } catch (error) {
       console.error('Failed to load sessions from localStorage:', error)
-      // Create default session on error
-      createSession('預設抽獎', '#3b82f6')
+      storageBlocked.value = true
+      alert('無法讀取原有資料，已停止寫入以保護備份。請勿清除瀏覽器資料。')
     }
   }
 
@@ -208,8 +223,8 @@ export const useSessionsStore = defineStore('sessions', () => {
       color: session.color,
       createdAt: new Date().toISOString(),
       lastModified: new Date().toISOString(),
-      participants: JSON.parse(JSON.stringify(session.participants)),
-      prizes: JSON.parse(JSON.stringify(session.prizes)),
+      participants: session.participants.map(p => ({ ...p, id: crypto.randomUUID(), isWinner: false, isSelected: false, prizeWon: undefined, drawOrder: undefined })),
+      prizes: session.prizes.map(p => ({ ...p, id: crypto.randomUUID(), remainingQuantity: p.quantity })),
       winners: []
     }
     sessions.value.push(newSession)
@@ -218,7 +233,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   const clearSessionData = (sessionId: string) => {
-    if (drawLocked.value) return
+    if (drawLocked.value || storageBlocked.value) return
     const session = sessions.value.find(s => s.id === sessionId)
     if (!session) return
 
@@ -229,10 +244,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     saveToLocalStorage()
   }
 
-  // Auto-save on changes
-  watch(sessions, () => {
-    saveToLocalStorage()
-  }, { deep: true })
+
 
   // Initialize
   loadFromLocalStorage()
@@ -247,6 +259,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     sessionsList,
     
     drawLocked,
+    storageBlocked,
+    resetResults,
     commitRound,
     // Actions
     createSession,
