@@ -220,7 +220,7 @@ const activeSession = computed(() => sessionsStore.activeSession)
 
 const currentWinners = ref<Participant[]>([])
 const winnersToSelect = ref(1)
-const selectedWinners = ref<Participant[]>([])
+let roundSessionId = ''
 const currentDrawPrizeIds = ref<string[]>([]) // Track prizes consumed in current draw
 
 // Use storeToRefs to maintain reactivity!
@@ -238,15 +238,12 @@ const availablePrizes = computed(() => {
 // Get methods directly from store (these don't need refs)
 const {
   selectParticipant,
-  markAsWinner,
   clearSelection,
   resetAllWinners
 } = participantsStore
 
 const { 
-  getNextAvailablePrize, 
-  consumePrize,
-  returnPrize
+  getNextAvailablePrize
 } = prizesStore
 
 const { settings, isDrawing, drawProgress } = storeToRefs(settingsStore)
@@ -274,9 +271,11 @@ const startDraw = () => {
     return
   }
   
+  roundSessionId = activeSession.value?.id || ''
+  if (!roundSessionId) return
+  sessionsStore.drawLocked = true
   startDrawing()
   currentWinners.value = []
-  selectedWinners.value = []
   currentDrawPrizeIds.value = [] // Reset prize tracking
   clearSelection()
   
@@ -313,6 +312,8 @@ const stopDraw = () => {
   }
   stopDrawing()
   currentWinners.value = []
+  sessionsStore.drawLocked = false
+  clearSelection()
 }
 
 const finalizeDraw = () => {
@@ -328,11 +329,12 @@ const finalizeDraw = () => {
   // Select multiple winners
   const availableParticipants = [...activeParticipants.value]
   const newWinners: Participant[] = []
+  const stock = prizesStore.availablePrizes.map(p => ({ ...p }))
   const numberOfWinners = Math.min(roundCount, availableParticipants.length)
   
   for (let i = 0; i < numberOfWinners; i++) {
     // Get fresh list of available prizes (sorted by order)
-    const availablePrizesList = prizesStore.availablePrizes
+    const availablePrizesList = stock.filter(p => p.remainingQuantity > 0)
     
     if (availablePrizesList.length === 0) {
       // Keep prizes already allocated to the displayed winners.
@@ -342,6 +344,7 @@ const finalizeDraw = () => {
       } else {
         alert('❌ 沒有可用的獎品！\n請先新增獎品或重設獎品數量。')
         currentWinners.value = []
+        sessionsStore.drawLocked = false
         return
       }
       break
@@ -362,19 +365,23 @@ const finalizeDraw = () => {
     })
     
     // Consume the prize immediately (this updates the store)
-    consumePrize(assignedPrize.id)
+    assignedPrize.remainingQuantity--
     // Track this prize so we can return it if redrawing
     currentDrawPrizeIds.value.push(assignedPrize.id)
   }
   
   currentWinners.value = newWinners
+  if (!newWinners.length) sessionsStore.drawLocked = false
 }
 
 const confirmWinners = () => {
   if (currentWinners.value.length > 0) {
-    currentWinners.value.forEach((winner) => {
-      markAsWinner(winner.id, winner.prizeWon)
-    })
+    const awards = currentWinners.value.map((winner, index) => ({ participantId: winner.id, prizeId: currentDrawPrizeIds.value[index] }))
+    if (!sessionsStore.commitRound(roundSessionId, awards)) {
+      alert('未能儲存本輪結果，請檢查資料及瀏覽器儲存空間後重試。')
+      return
+    }
+    sessionsStore.drawLocked = false
      
     currentWinners.value = []
     currentDrawPrizeIds.value = [] // Clear prize tracking after confirmation
@@ -383,10 +390,8 @@ const confirmWinners = () => {
 }
 
 const redraw = () => {
-  // Return all prizes consumed in this draw
-  currentDrawPrizeIds.value.forEach(prizeId => {
-    returnPrize(prizeId)
-  })
+  // Pending awards have not changed stock.
+  sessionsStore.drawLocked = false
   
   currentWinners.value = []
   currentDrawPrizeIds.value = []
@@ -410,8 +415,8 @@ const resetDraw = () => {
 
 // Watch for changes in active participants and adjust winner selection
 watch(
-  () => availableWinnerCounts.value.length,
-  (newCount) => {
+  () => [availableWinnerCounts.value.length, currentWinners.value.length, isDrawing.value] as const,
+  ([newCount]) => {
     if (isDrawing.value || currentWinners.value.length > 0) return
     winnersToSelect.value = Math.min(Math.max(1, winnersToSelect.value), newCount)
   }
@@ -430,6 +435,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  sessionsStore.drawLocked = false
   if (drawInterval !== null) {
     clearInterval(drawInterval)
     drawInterval = null
